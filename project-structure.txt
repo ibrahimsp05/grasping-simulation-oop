@@ -46,3 +46,4 @@ grasp_planner/
 ├── storage/                     # app.db, saved models (*.joblib), exported CSVs
 ├── tests/                       # pytest for model layer (easy because it has no Qt)
 └── docs/                        # UML diagrams, report drafts
+└── sandbox/                     # Storing testing scripts before changing main scripts
