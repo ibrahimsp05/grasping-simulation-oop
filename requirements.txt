@@ -1,0 +1,17 @@
+# Simulation
+pybullet==3.2.7
+
+# Data and ML
+numpy
+pandas
+scikit-learn
+
+# Plotting
+matplotlib
+seaborn
+
+# GUI
+PyQt6
+
+# Testing
+pytest
