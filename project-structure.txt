@@ -1,0 +1,48 @@
+grasp_planner/
+├── main.py                      # builds Model, View, Controller and starts the QApplication
+├── config.py                    # paths, sim constants (lift height, hold time = 3 s, approach distance)
+│
+├── model/                       # NO PyQt imports anywhere in here
+│   ├── entities.py              # dataclasses: User, GraspRecord, TrainedModel, Report, LogEntry
+│   ├── exceptions.py            # AuthError, SimulationError, InsufficientDataError, ...
+│   ├── simulation/
+│   │   ├── environment.py       # connect (DIRECT/GUI), gravity, plane, reset
+│   │   ├── grippers/
+│   │   │   ├── base_gripper.py  # ABC: load(), open(), close(), move_to(pose), get_pose()
+│   │   │   ├── two_finger.py
+│   │   │   └── three_finger.py
+│   │   ├── objects/
+│   │   │   ├── base_object.py   # ABC: load(), get_pose(), height()
+│   │   │   ├── cube.py
+│   │   │   └── cylinder.py
+│   │   ├── samplers/
+│   │   │   ├── base_sampler.py  # ABC: sample(n, obj) -> list of poses
+│   │   │   └── sphere_sampler.py# radii of a sphere + Gaussian noise
+│   │   └── grasp_executor.py    # open, approach pose, advance, close, lift, hold, label
+│   ├── ml/
+│   │   ├── dataset.py           # build DataFrame, balance classes, train/test split
+│   │   └── classifier_service.py# train, cross-validate, save/load with joblib
+│   ├── persistence/
+│   │   ├── database.py          # SQLite connection + schema
+│   │   └── repositories.py      # UserRepo, GraspRepo, ModelRepo, ReportRepo, LogRepo
+│   ├── auth_service.py          # hashing, login, permission checks
+│   └── report_service.py        # dataset stats, user activity, logs
+│
+├── view/                        # PyQt6 only, no business logic
+│   ├── main_window.py           # QStackedWidget hosting the pages
+│   ├── pages/                   # main_menu, login, about, faq, dashboard,
+│   │                            # simulate, records, models, train, reports
+│   └── widgets/plot_canvas.py   # matplotlib FigureCanvasQTAgg wrapper
+│
+├── controller/
+│   ├── app_controller.py        # navigation, session (current user)
+│   ├── auth_controller.py
+│   ├── simulation_controller.py
+│   ├── training_controller.py
+│   ├── report_controller.py
+│   └── workers.py               # QThread workers so long sims don't freeze the GUI
+│
+├── assets/urdf/                 # the gripper/object models from Moodle
+├── storage/                     # app.db, saved models (*.joblib), exported CSVs
+├── tests/                       # pytest for model layer (easy because it has no Qt)
+└── docs/                        # UML diagrams, report drafts
