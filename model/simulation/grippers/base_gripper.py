@@ -21,7 +21,7 @@ import numpy as np
 import pybullet as p
 
 from ..config import ASSETS_DIR
-from ..environment import SimulationEnvironment
+from ..environment import SimulationEnvironment, quiet_native_output
 from ..exceptions import AssetNotFoundError, SimulationError
 from ..geometry import Pose, orientation_for_approach
 from ..objects.base_object import BaseObject
@@ -83,8 +83,9 @@ class BaseGripper(ABC):
             self.remove()
         cid = env.client_id
         try:
-            body = p.loadURDF(self.urdf_path(), pose.position, pose.orientation,
-                              physicsClientId=cid)
+            with quiet_native_output():
+                body = p.loadURDF(self.urdf_path(), pose.position, pose.orientation,
+                                  physicsClientId=cid)
         except p.error as exc:
             raise AssetNotFoundError(f"could not load {self.name}: {exc}") from exc
         self._env, self._body_id = env, body

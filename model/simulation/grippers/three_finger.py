@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pybullet as p
+
 from .base_gripper import BaseGripper
 
 
@@ -76,5 +78,4 @@ class SchunkSDHGripper(BaseGripper):
                 self._set_joint(dist, joints[dist] + self.contact_squeeze, force, self.finger_max_velocity)
 
     def _contacts_of_hand(self):
-        import pybullet as p
         return p.getContactPoints(bodyA=self.body_id, physicsClientId=self._require_env().client_id)

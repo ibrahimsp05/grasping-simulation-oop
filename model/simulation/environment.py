@@ -7,8 +7,11 @@ run in a worker thread) can exist without sharing hidden global state.
 
 from __future__ import annotations
 
+import contextlib
+import os
+import sys
 import time
-from typing import Callable
+from typing import Callable, Iterator
 
 import pybullet as p
 import pybullet_data
@@ -17,6 +20,29 @@ from .config import SimulationConfig
 from .exceptions import PhysicsConnectionError
 
 StepHook = Callable[[], None]
+
+
+@contextlib.contextmanager
+def quiet_native_output() -> Iterator[None]:
+    """Silence PyBullet's C-level stdout/stderr chatter (URDF importer warnings)
+    for the duration of the block. Python-level output is unaffected afterwards."""
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        saved = [os.dup(1), os.dup(2)]
+    except (OSError, ValueError):  # no real file descriptors (e.g. some IDE consoles)
+        yield
+        return
+    with open(os.devnull, "w") as devnull:
+        os.dup2(devnull.fileno(), 1)
+        os.dup2(devnull.fileno(), 2)
+        try:
+            yield
+        finally:
+            os.dup2(saved[0], 1)
+            os.dup2(saved[1], 2)
+            os.close(saved[0])
+            os.close(saved[1])
 
 
 class SimulationEnvironment:

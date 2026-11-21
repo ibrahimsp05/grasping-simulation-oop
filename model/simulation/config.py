@@ -27,7 +27,7 @@ class SimulationConfig:
     close_seconds: float = 1.2
     lift_height: float = 0.20         # brief: lift to "a specified height"
     lift_seconds: float = 1.5
-    hold_seconds: float = 3.0         # brief: success = held for more than 3 s
+    hold_seconds: float = 3.5         # brief: success = held for MORE than 3 s after lifting
 
     # Success rule: object must rise at least this fraction of lift_height
     # and still be touching the gripper at the end of the hold.

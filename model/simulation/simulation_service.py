@@ -29,6 +29,9 @@ from .samplers import SAMPLERS
 from .samplers.base_sampler import BaseSampler
 
 MAX_GRASPS_PER_RUN = 5000
+#: gripper/object pairs used for the coursework dataset (two hands x two objects)
+DATASET_GRIPPERS = ("pr2", "sdh")
+DATASET_OBJECTS = ("cube", "cylinder")
 
 
 @dataclass(frozen=True)
@@ -127,8 +130,8 @@ class SimulationService:
                       should_stop: StopCheck | None = None) -> GraspDataset:
         """Balanced data for every gripper x object combination, concatenated."""
         frames = []
-        for i, g in enumerate(grippers or self.available_grippers()):
-            for j, o in enumerate(objects or self.available_objects()):
+        for i, g in enumerate(grippers or DATASET_GRIPPERS):
+            for j, o in enumerate(objects or DATASET_OBJECTS):
                 pair_seed = None if seed is None else seed + 100 * i + j
                 ds = self.run_collection(SimulationRequest(g, o, n_grasps_per_pair, seed=pair_seed),
                                          on_progress, should_stop)
