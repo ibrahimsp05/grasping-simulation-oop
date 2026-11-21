@@ -133,7 +133,11 @@ class SimulationService:
                 ds = self.run_collection(SimulationRequest(g, o, n_grasps_per_pair, seed=pair_seed),
                                          on_progress, should_stop)
                 frames.append(ds.frame)
-        return GraspDataset(pd.concat(frames, ignore_index=True))
+        combined = pd.concat(frames, ignore_index=True)
+        # each hand names its fingers differently; a missing finger has no contacts
+        contact_cols = [c for c in combined.columns if c.startswith("contacts_")]
+        combined[contact_cols] = combined[contact_cols].fillna(0).astype(int)
+        return GraspDataset.from_frame(combined)
 
     # ----------------------------------------------- classifier test phase
     def sample_candidates(self, gripper: str, obj: str, n: int, seed: int | None = None,

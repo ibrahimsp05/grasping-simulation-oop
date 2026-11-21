@@ -29,8 +29,15 @@ class GraspDataset:
         return cls(cls._ordered(pd.DataFrame([r.to_row() for r in results])))
 
     @classmethod
+    def from_frame(cls, frame: pd.DataFrame) -> "GraspDataset":
+        """Wrap an existing table, reordering it to features/metadata/label."""
+        if LABEL_COLUMN not in frame.columns:
+            raise KeyError(f"table has no '{LABEL_COLUMN}' column")
+        return cls(cls._ordered(frame))
+
+    @classmethod
     def from_csv(cls, path: str | Path) -> "GraspDataset":
-        return cls(pd.read_csv(path))
+        return cls.from_frame(pd.read_csv(path))
 
     def add(self, result: GraspResult) -> None:
         row = pd.DataFrame([result.to_row()])
