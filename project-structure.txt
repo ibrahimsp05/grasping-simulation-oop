@@ -7,16 +7,18 @@ grasp_planner/
 │   ├── exceptions.py            # AuthError, SimulationError, InsufficientDataError, ...
 │   ├── simulation/
 │   │   ├── environment.py       # connect (DIRECT/GUI), gravity, plane, reset
+│   │   ├── transforms.py        # quaternion / relative-pose helpers shared by sampler + executor
 │   │   ├── grippers/
-│   │   │   ├── base_gripper.py  # ABC: load(), open(), close(), move_to(pose), get_pose()
-│   │   │   ├── two_finger.py
-│   │   │   └── three_finger.py
+│   │   │   ├── base_gripper.py  # ABC: load(), open(), close(), move_to(pos, orn), get_pose(), remove()
+│   │   │   ├── pr2_gripper.py   # PR2Gripper (pybullet_data URDF)
+│   │   │   ├── wsg50_gripper.py # WSG50Gripper (pybullet_data SDF)
+│   │   │   └── three_finger_gripper.py # ThreeFingerGripper (our own URDF in assets/urdf/)
 │   │   ├── objects/
-│   │   │   ├── base_object.py   # ABC: load(), get_pose(), height()
-│   │   │   ├── cube.py
-│   │   │   └── cylinder.py
+│   │   │   ├── base_object.py   # ABC: load(), get_pose(), remove(), half_height
+│   │   │   ├── box.py           # Box (editable size)
+│   │   │   └── cylinder.py      # Cylinder (editable radius/height)
 │   │   ├── samplers/
-│   │   │   ├── base_sampler.py  # ABC: sample(n, obj) -> list of poses
+│   │   │   ├── base_sampler.py  # ABC: sample(n, obj, gripper) -> list of GraspPose
 │   │   │   └── sphere_sampler.py# radii of a sphere + Gaussian noise
 │   │   └── grasp_executor.py    # open, approach pose, advance, close, lift, hold, label
 │   ├── ml/
@@ -42,7 +44,7 @@ grasp_planner/
 │   ├── report_controller.py
 │   └── workers.py               # QThread workers so long sims don't freeze the GUI
 │
-├── assets/urdf/                 # the gripper/object models from Moodle
+├── assets/urdf/                 # our own models: three_finger_gripper.urdf (PR2/WSG50 come from pybullet_data)
 ├── storage/                     # app.db, saved models (*.joblib), exported CSVs
 ├── tests/                       # pytest for model layer (easy because it has no Qt)
 └── docs/                        # UML diagrams, report drafts
