@@ -24,7 +24,8 @@ from model.simulation.samplers import SphereSampler
 # ---------------- settings ----------------
 GUI = False  # set to True to watch the simulation (slower, real time)
 N_GRASPS = 5
-SEED = 0
+SEED = 1
+MIN_ELEVATION_DEG = 11.5  # lowest approach angle above horizontal (90 = straight down)
 GRIPPER = PR2Gripper() # or ThreeFingerGripper(), or WSG50Gripper()
 OBJECT = Box()  # or Cylinder(), or Box(size=(0.04, 0.04, 0.08))
 # ------------------------------------------
@@ -42,7 +43,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main(gui: bool) -> None:
-    sampler = SphereSampler(seed=SEED)  # INITIALIZE RANDOM GRASPS GENERATOR AROUND THE OBJECT!!
+    sampler = SphereSampler(seed=SEED, min_elevation_deg=MIN_ELEVATION_DEG)  # INITIALIZE RANDOM GRASPS GENERATOR AROUND THE OBJECT!!
     successes = 0
 
     with Environment(gui=gui) as env:

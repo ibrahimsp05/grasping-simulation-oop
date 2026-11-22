@@ -50,6 +50,12 @@ class BaseGripper(ABC):
         """True if the finger joints are open at their upper limit."""
         return True
 
+    @property
+    def finger_close_seconds(self) -> float:
+        """Time (s) the fingers take to close. Override if a gripper grasps better
+        faster or slower; the default is config.FINGER_CLOSE_SECONDS."""
+        return config.FINGER_CLOSE_SECONDS
+
     # ---- shared behaviour ----
     def load(self, position, orientation) -> None:
         """Create the gripper body at a pose and pin it to the world."""
@@ -113,12 +119,21 @@ class BaseGripper(ABC):
             open_pos, closed_pos = (
                 (upper, lower) if self.open_at_upper else (lower, upper)
             )
+            options = {}
+            if not open_fingers:
+                # Close gently: every finger takes the same time to travel its
+                # own range (rad or m), so none reaches the object first and
+                # shoves it. Opening is left at full speed.
+                options["maxVelocity"] = (
+                    abs(closed_pos - open_pos) / self.finger_close_seconds
+                )
             p.setJointMotorControl2(
                 self.body_id,
                 joint,
                 p.POSITION_CONTROL,
                 targetPosition=open_pos if open_fingers else closed_pos,
                 force=config.GRIP_FORCE,
+                **options,
             )
 
     def _lock_joints(self) -> None:

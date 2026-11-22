@@ -36,6 +36,10 @@ class WSG50Gripper(BaseGripper):
     def open_at_upper(self) -> bool:
         return False
 
+    @property
+    def finger_close_seconds(self) -> float:
+        return 0.25  # measured: this gripper grasps better the faster it closes
+
     def _create_body(self, position, orientation) -> int:
         """SDF files load with loadSDF, which cannot set a pose: reset it after."""
         body_id = p.loadSDF(self.model_file)[0]

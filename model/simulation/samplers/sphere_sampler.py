@@ -16,9 +16,22 @@ class SphereSampler(BaseSampler):
     roll spins the gripper about its approach axis.
     """
 
-    def __init__(self, noise_std: float = 0.01, min_z: float = 0.2, seed=None) -> None:
-        self.noise_std = noise_std  # m, Gaussian noise on the grasp position
-        self.min_z = min_z  # reject directions below this z (they hit the floor)
+    def __init__(
+        self,
+        noise_std: float = 0.01,
+        min_elevation_deg: float = 11.5,
+        seed=None,
+    ) -> None:
+        """Set up the sampler.
+
+        noise_std: Gaussian noise on the grasp position, in metres.
+        min_elevation_deg: lowest approach angle above the horizontal. 0 is a
+            side-on approach, 90 is straight down. Low angles tend to fail more
+            (fingers meet the floor), but they are useful negative examples.
+        """
+        self.noise_std = noise_std
+        # Direction's z component at the lowest allowed angle (sin of elevation).
+        self.min_z = float(np.sin(np.radians(min_elevation_deg)))
         self.rng = np.random.default_rng(seed)
 
     def sample(self, n: int, obj: BaseObject, gripper: BaseGripper) -> list:

@@ -22,6 +22,7 @@ LIFT_HEIGHT = 0.20  # m, how high the gripper lifts the object
 # ---- timings (seconds of simulated time) ----
 SETTLE_SECONDS = 0.5  # let a freshly loaded body come to rest
 APPROACH_SECONDS = 1.0  # move from approach pose to grasp pose
+FINGER_CLOSE_SECONDS = 0.5  # default time for fingers to close (< CLOSE_SECONDS)
 CLOSE_SECONDS = 2.0  # wait after closing the fingers, before lifting
 LIFT_SECONDS = 3.0  # slow lift so a weak grip is not jerked loose
 HOLD_SECONDS = 3.0  # brief: object must stay held > 3 s after lifting
