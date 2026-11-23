@@ -14,7 +14,7 @@ import argparse
 import config
 from model.simulation.environment import Environment
 from model.simulation.grasp_executor import GraspExecutor
-from model.simulation.grippers import PR2Gripper, ThreeFingerGripper, WSG50Gripper
+from model.simulation.grippers import GRIPPERS, PR2Gripper, ThreeFingerGripper, WSG50Gripper  # noqa: F401
 from model.simulation.objects import Box, Cylinder  # noqa: F401
 from model.simulation.samplers import SphereSampler
 
@@ -26,13 +26,6 @@ MIN_ELEVATION_DEG = 11.5  # lowest approach angle above horizontal (90 = straigh
 GRIPPER = PR2Gripper() # or ThreeFingerGripper(), or WSG50Gripper()
 OBJECT = Box()  # or Cylinder(), or Box(size=(0.04, 0.04, 0.08))
 # ----------------------------------------------------------------------------------
-
-# names accepted by --gripper
-GRIPPERS = {
-    "pr2": PR2Gripper,
-    "wsg50": WSG50Gripper,
-    "three-finger": ThreeFingerGripper,
-}
 
 
 def parse_args() -> argparse.Namespace:
@@ -73,7 +66,7 @@ def parse_args() -> argparse.Namespace:
 def main(args: argparse.Namespace) -> None:
     gripper = GRIPPERS[args.gripper]()
     sampler = SphereSampler(seed=args.seed, min_elevation_deg=MIN_ELEVATION_DEG)  # INITIALIZE RANDOM GRASPS GENERATOR AROUND THE OBJECT!!
-    successes = 0
+    successes = invalid = 0
     print(f"gripper={args.gripper}, seed={args.seed}, n_grasps={args.n_grasps}")
 
     with Environment(gui=args.gui) as env:
@@ -85,13 +78,16 @@ def main(args: argparse.Namespace) -> None:
             result = executor.execute(gripper, OBJECT, grasp)   # 4. try it
 
             OBJECT.remove()
-            successes += result.success
-            print(
-                f"grasp {i + 1}/{args.n_grasps}: "
-                f"{'SUCCESS' if result.success else 'fail'}"
-            )
+            if not result.valid:  # simulation glitch: not a failure, not data
+                invalid += 1
+                label = f"INVALID ({result.invalid_reason})"
+            else:
+                successes += result.success
+                label = "SUCCESS" if result.success else "fail"
+            print(f"grasp {i + 1}/{args.n_grasps}: {label}")
 
-    print(f"{successes}/{args.n_grasps} successful")
+    valid = args.n_grasps - invalid
+    print(f"{successes}/{valid} valid grasps successful, {invalid} invalid discarded")
 
 
 if __name__ == "__main__":
