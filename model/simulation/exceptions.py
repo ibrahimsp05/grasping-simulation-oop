@@ -27,3 +27,8 @@ class InvalidParameterError(SimulationError):
 
 class SimulationCancelled(SimulationError):
     """The caller asked a long-running data collection to stop early."""
+
+
+class SeedReuseWarning(UserWarning):
+    """The predictor is being evaluated with a seed that also generated its
+    training data, so the "unseen" test grasps are not actually unseen."""

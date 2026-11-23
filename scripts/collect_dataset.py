@@ -32,7 +32,8 @@ def main(argv=None) -> int:
     ap.add_argument("--all-pairs", action="store_true", help="every gripper x object combination")
     ap.add_argument("--n", type=int, default=140, help="rows per gripper/object pair")
     ap.add_argument("--unbalanced", action="store_true", help="exactly n attempts, no balancing")
-    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--seed", type=int, default=0,
+                    help="sampler seed, saved in the CSV's seed column")
     ap.add_argument("--gui", action="store_true", help="watch the grasps (slow)")
     ap.add_argument("--out", type=Path, default=None, help="CSV path (default storage/...)")
     args = ap.parse_args(argv)

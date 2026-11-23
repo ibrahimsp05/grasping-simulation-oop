@@ -1,8 +1,9 @@
 """Grasp dataset as a pandas DataFrame, plus balancing.
 
 Column order follows the brief: pose features first, the label last. Extra
-columns (contacts, gripper/object names, diagnostics) are kept in the full
-table but dropped by `training_frame()` unless asked for.
+columns (contacts, gripper/object names, diagnostics and the sampler `seed`
+that generated each row) are kept in the full table but dropped by
+`training_frame()` unless asked for.
 """
 
 from __future__ import annotations
@@ -14,7 +15,9 @@ import pandas as pd
 
 from .grasp_types import LABEL_COLUMN, POSE_FEATURES_6D, GraspResult
 
-METADATA_COLUMNS = ["gripper", "object", "object_rise", "slip"]
+#: column holding the sampler seed that generated each row
+SEED_COLUMN = "seed"
+METADATA_COLUMNS = ["gripper", "object", "object_rise", "slip", SEED_COLUMN]
 
 
 class GraspDataset:
@@ -65,6 +68,20 @@ class GraspDataset:
         if missing:
             raise KeyError(f"dataset has no columns {missing}")
         return self._frame[list(features) + [LABEL_COLUMN]].copy()
+
+    def with_seed(self, seed: int | None) -> "GraspDataset":
+        """Copy of this dataset with every row tagged with the generating seed
+        (empty if the run was unseeded, so it cannot be reproduced)."""
+        frame = self._frame.copy()
+        frame[SEED_COLUMN] = pd.array([seed] * len(frame), dtype="Int64")
+        return GraspDataset(self._ordered(frame))
+
+    @property
+    def seeds(self) -> set[int]:
+        """Distinct seeds recorded in the seed column (empty if none)."""
+        if SEED_COLUMN not in self._frame.columns:
+            return set()
+        return {int(s) for s in self._frame[SEED_COLUMN].dropna().unique()}
 
     def class_counts(self) -> dict[int, int]:
         if self._frame.empty:

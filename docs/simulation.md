@@ -14,11 +14,39 @@ python scripts/collect_dataset.py --gripper pr2 --object cube --n 140   # balanc
 python scripts/collect_dataset.py --all-pairs --n 140                   # 2 grippers x 2 objects
 python scripts/demo_grasp.py --gripper sdh --object cylinder --n 5      # watch it in the GUI
 python scripts/plot_grasps.py data/grasps_all_pairs_140.csv --out docs/grasps.png
+python scripts/evaluate_predictor.py data/grasps_all_pairs_140.csv      # test phase, new seed
 python -m pytest tests/simulation
 ```
 
 `data/grasps_all_pairs_140.csv` is a ready-made dataset: 140 balanced rows for
-each of PR2/cube, PR2/cylinder, SDH/cube and SDH/cylinder (560 rows).
+each of PR2/cube, PR2/cylinder, SDH/cube and SDH/cylinder (560 rows),
+generated with `--all-pairs --n 140 --seed 0`.
+
+## Seeds: training data vs. test phase
+
+Every generated row records the sampler seed that produced it in a `seed`
+column. It sits with the other metadata (after the pose features and contacts,
+before `success`), so the pose features stay first and `success` stays last;
+`training_frame()` and the ML code never use it as a feature. A single
+`run_collection` uses `SimulationRequest.seed`; `run_all_pairs(seed=s)` gives
+each pair its own seed `s + 100*gripper_index + object_index`, so the bundled
+CSV contains seeds 0 (PR2/cube), 1 (PR2/cylinder), 100 (SDH/cube) and
+101 (SDH/cylinder). An unseeded run leaves the column empty.
+
+The test phase must use grasps the classifier has never seen. The sampler is
+deterministic for a given seed, so evaluating with a training seed would just
+replay training poses. `evaluate_predictor` therefore:
+
+* defaults to `DEFAULT_EVALUATION_SEED = 12345` (training defaults to 0), and
+  with `training_seeds=` (a `GraspDataset` or a list of ints) picks the next
+  free seed if 12345 was used for training;
+* raises a `SeedReuseWarning` if an explicit `seed=` matches a training seed;
+* returns the seed it used in a `seed` column next to the predictions.
+
+`scripts/evaluate_predictor.py` does this end to end: it reads the training
+seeds from the CSV, trains a random forest per gripper/object pair, and tests
+each one on `--n` new grasps. `data/evaluation_seed12345.csv` is its output
+for the bundled dataset.
 
 ## How it maps to the brief
 
@@ -54,10 +82,12 @@ except SimulationError as exc:
     view.show_error(str(exc))          # every simulation failure is a SimulationError
 
 df = dataset.training_frame()          # x, y, z, roll, pitch, yaw, success
-full = dataset.frame                   # + quaternion, contacts, gripper, object, rise, slip
+full = dataset.frame                   # + quaternion, contacts, gripper, object, rise, slip, seed
 
-# testing phase with any fitted scikit-learn model
-results = service.evaluate_predictor(clf.predict, "pr2", "cube", n=10)
+# testing phase with any fitted scikit-learn model, on a seed the training
+# data did not use (warns with SeedReuseWarning if you pass one that it did)
+results = service.evaluate_predictor(clf.predict, "pr2", "cube", n=10,
+                                     training_seeds=dataset)
 accuracy = results["correct"].mean()
 ```
 
@@ -79,7 +109,8 @@ classDiagram
         +run_all_pairs(n) GraspDataset
         +sample_candidates(gripper, object, n) list
         +execute_candidates(gripper, object, candidates) list
-        +evaluate_predictor(predict, gripper, object, n) DataFrame
+        +evaluate_predictor(predict, gripper, object, n, seed, training_seeds) DataFrame
+        +evaluation_seed_for(training_seeds) int
     }
     class SimulationRequest {
         +gripper: str
@@ -137,6 +168,8 @@ classDiagram
         +frame: DataFrame
         +training_frame(features) DataFrame
         +balanced(per_class) GraspDataset
+        +with_seed(seed) GraspDataset
+        +seeds: set
         +save_csv(path)
     }
     class GraspCandidate

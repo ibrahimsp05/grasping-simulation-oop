@@ -10,19 +10,21 @@ Typical use from the controller:
 
 from .config import SimulationConfig
 from .data_collector import CollectionProgress, GraspDataCollector
-from .dataset import GraspDataset
+from .dataset import SEED_COLUMN, GraspDataset
 from .environment import SimulationEnvironment
 from .exceptions import (AssetNotFoundError, InvalidParameterError, PhysicsConnectionError,
-                         SimulationCancelled, SimulationError, UnknownComponentError)
+                         SeedReuseWarning, SimulationCancelled, SimulationError,
+                         UnknownComponentError)
 from .grasp_executor import GraspExecutor
 from .grasp_types import (LABEL_COLUMN, POSE_FEATURES_6D, POSE_FEATURES_7D, GraspCandidate,
                           GraspResult)
-from .simulation_service import SimulationRequest, SimulationService
+from .simulation_service import DEFAULT_EVALUATION_SEED, SimulationRequest, SimulationService
 
 __all__ = [
     "SimulationConfig", "SimulationEnvironment", "SimulationService", "SimulationRequest",
     "GraspExecutor", "GraspDataCollector", "CollectionProgress", "GraspDataset",
     "GraspCandidate", "GraspResult", "POSE_FEATURES_6D", "POSE_FEATURES_7D", "LABEL_COLUMN",
     "SimulationError", "PhysicsConnectionError", "AssetNotFoundError", "UnknownComponentError",
-    "InvalidParameterError", "SimulationCancelled",
+    "InvalidParameterError", "SimulationCancelled", "SeedReuseWarning", "SEED_COLUMN",
+    "DEFAULT_EVALUATION_SEED",
 ]

@@ -2,8 +2,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from model.simulation import (LABEL_COLUMN, POSE_FEATURES_6D, GraspCandidate, GraspDataset,
-                              GraspExecutor, InvalidParameterError, SimulationRequest,
+from model.simulation import (DEFAULT_EVALUATION_SEED, LABEL_COLUMN, POSE_FEATURES_6D,
+                              SEED_COLUMN, GraspCandidate, GraspDataset, GraspExecutor,
+                              InvalidParameterError, SeedReuseWarning, SimulationRequest,
                               SimulationService, UnknownComponentError)
 from model.simulation.grippers import PR2Gripper
 from model.simulation.objects import Cube
@@ -76,7 +77,7 @@ def test_evaluate_predictor_with_any_callable(fast_config):
     service = SimulationService(fast_config)
     out = service.evaluate_predictor(lambda X: np.ones(len(X)), "pr2", "cube", n=3, seed=5)
     assert len(out) == 3
-    assert set(out.columns) >= {"predicted", "actual", "correct"}
+    assert set(out.columns) >= {"seed", "predicted", "actual", "correct"}
     assert (out["predicted"] == 1).all()
 
 
@@ -88,3 +89,44 @@ def test_all_pairs_dataset_covers_every_combination(fast_config):
                                                        for o in ("cube", "cylinder")}
     assert not frame.filter(like="contacts_").isna().any().any()
     assert frame.columns[-1] == LABEL_COLUMN
+
+
+def test_dataset_records_seed_between_features_and_label(fast_config):
+    ds = SimulationService(fast_config).run_collection(
+        SimulationRequest("pr2", "cube", n_grasps=2, seed=7))
+    cols = list(ds.frame.columns)
+    assert cols[:6] == POSE_FEATURES_6D and cols[-1] == LABEL_COLUMN
+    assert SEED_COLUMN in cols and cols.index(SEED_COLUMN) < cols.index(LABEL_COLUMN)
+    assert ds.seeds == {7}
+    # the seed is metadata, never a training feature
+    assert SEED_COLUMN not in ds.training_frame().columns
+
+
+def test_all_pairs_records_each_pair_seed(fast_config):
+    ds = SimulationService(fast_config).run_all_pairs(2, seed=3)
+    assert ds.seeds == {3, 4, 103, 104}
+
+
+def test_seed_column_survives_csv_round_trip(tmp_path):
+    frame = pd.DataFrame({"x": [0.1, 0.2], "success": [1, 0]})
+    path = GraspDataset(frame).with_seed(42).save_csv(tmp_path / "d.csv")
+    back = GraspDataset.from_csv(path)
+    assert back.seeds == {42} and back.frame.columns[-1] == LABEL_COLUMN
+    assert GraspDataset(frame).with_seed(None).seeds == set()
+
+
+def test_evaluation_seed_defaults_to_one_not_used_for_training(fast_config):
+    service = SimulationService(fast_config)
+    assert service.evaluation_seed_for([0, 1]) == DEFAULT_EVALUATION_SEED
+    assert service.evaluation_seed_for([DEFAULT_EVALUATION_SEED]) == DEFAULT_EVALUATION_SEED + 1
+    out = service.evaluate_predictor(lambda X: np.zeros(len(X)), "pr2", "cube", n=1,
+                                     training_seeds=[DEFAULT_EVALUATION_SEED])
+    assert (out[SEED_COLUMN] == DEFAULT_EVALUATION_SEED + 1).all()
+
+
+def test_evaluating_with_the_training_seed_warns(fast_config):
+    service = SimulationService(fast_config)
+    training = GraspDataset(pd.DataFrame({"x": [0.0], "success": [1]})).with_seed(5)
+    with pytest.warns(SeedReuseWarning):
+        service.evaluate_predictor(lambda X: np.ones(len(X)), "pr2", "cube", n=1, seed=5,
+                                   training_seeds=training)
