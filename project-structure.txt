@@ -1,6 +1,7 @@
 grasp_planner/
 ├── main.py                      # builds Model, View, Controller and starts the QApplication
 ├── config.py                    # paths, sim constants (lift height, hold time = 3 s, approach distance)
+├── pytest.ini                   # puts the repo root on the import path for tests/
 │
 ├── model/                       # NO PyQt imports anywhere in here
 │   ├── entities.py              # dataclasses: User, GraspRecord, TrainedModel, Report, LogEntry
@@ -22,7 +23,8 @@ grasp_planner/
 │   │   │   └── sphere_sampler.py# radii of a sphere + Gaussian noise
 │   │   └── grasp_executor.py    # open, approach pose, advance, close, lift, hold, label
 │   ├── ml/
-│   │   ├── dataset.py           # build DataFrame, balance classes, train/test split
+│   │   ├── dataset.py           # build DataFrame, balance classes, train/validation split, CSV I/O
+│   │   ├── dataset_generator.py # sample -> execute -> label loop that produces the DataFrames
 │   │   └── classifier_service.py# train, cross-validate, save/load with joblib
 │   ├── persistence/
 │   │   ├── database.py          # SQLite connection + schema
