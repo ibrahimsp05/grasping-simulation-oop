@@ -1,14 +1,14 @@
-"""Runs one grasp attempt and labels it.
+"""Runs one grasp attempt and labels it success/failure.
 
 Procedure (from the brief):
     1. spawn the object and let it settle
-    2. load the gripper behind the approach pose and open the fingers
-    3. move to the approach pose (planned orientation, backed off along the axis)
+    2. load the gripper behind the approach pose, fingers open
+    3. move to the approach pose
     4. advance along the approach axis to the grasp pose
     5. close the fingers
     6. record the gripper pose relative to the object (before lifting)
-    7. lift to the specified height and hold
-    8. success = object rose, is still touching the hand, and did not slip
+    7. lift and hold
+    8. success = object went up, is still touching the hand, and did not slip
 """
 
 from __future__ import annotations
@@ -23,30 +23,17 @@ from .objects.base_object import BaseObject
 
 
 class GraspExecutor:
-    """Executes GraspCandidates for one gripper/object pair in an environment."""
+    """Executes candidates for one gripper/object pair in one environment."""
 
-    #: object may drift this far (m) relative to the hand during the hold
-    slip_tolerance = 0.02
+    slip_tolerance = 0.02   # m the object may move inside the hand during the hold
 
     def __init__(self, env: SimulationEnvironment, gripper: BaseGripper, obj: BaseObject):
-        self._env = env
-        self._gripper = gripper
-        self._object = obj
-
-    @property
-    def gripper(self) -> BaseGripper:
-        return self._gripper
-
-    @property
-    def object(self) -> BaseObject:
-        return self._object
-
-    def world_pose(self, candidate: GraspCandidate, object_pose: Pose) -> Pose:
-        """Candidate base pose (object frame) -> world frame."""
-        return object_pose.compose(candidate.pose)
+        self.env = env
+        self.gripper = gripper
+        self.object = obj
 
     def execute(self, candidate: GraspCandidate) -> GraspResult:
-        env, gripper, obj = self._env, self._gripper, self._object
+        env, gripper, obj = self.env, self.gripper, self.object
         cfg = env.config
         try:
             # 1. fresh object, settled
@@ -55,8 +42,9 @@ class GraspExecutor:
             object_pose = obj.get_pose()
             start_z = object_pose.position[2]
 
-            # 2-4. open, approach pose, advance
-            grasp_pose = self.world_pose(candidate, object_pose)
+            # 2-4. candidate is in the object frame -> convert to world, then
+            # start further back along the approach axis and slide in
+            grasp_pose = object_pose.compose(candidate.pose)
             axis = grasp_pose.rotate_vector(gripper.approach_axis_local)
             approach_pose = Pose.from_arrays(
                 np.asarray(grasp_pose.position) - axis * cfg.approach_distance,
@@ -72,13 +60,13 @@ class GraspExecutor:
             gripper.close()
             env.step_seconds(cfg.close_seconds)
 
-            # 6. features, measured before lifting
+            # 6. measured pose and contacts, before lifting
             relative_pose = gripper.get_pose().relative_to(obj.get_pose())
             contacts = gripper.contact_counts(obj)
 
-            # 7. lift and hold
+            # 7. lift straight up, then hold; track where the object sits in the hand
             lift_pose = Pose.from_arrays(
-                np.asarray(grasp_pose.position) + np.array([0.0, 0.0, cfg.lift_height]),
+                np.asarray(grasp_pose.position) + [0.0, 0.0, cfg.lift_height],
                 grasp_pose.orientation)
             gripper.move_to(lift_pose, cfg.lift_seconds)
             held_start = obj.get_pose().relative_to(gripper.get_pose())
@@ -91,13 +79,10 @@ class GraspExecutor:
             success = (gripper.is_touching(obj)
                        and rise > cfg.success_rise_fraction * cfg.lift_height
                        and slip < self.slip_tolerance)
-            sim_seconds = (cfg.settle_seconds + cfg.open_seconds + cfg.approach_seconds
-                           + cfg.advance_seconds + cfg.close_seconds + cfg.lift_seconds
-                           + cfg.hold_seconds)
             return GraspResult(gripper=gripper.name, object=obj.name, candidate=candidate,
                                relative_pose=relative_pose, contacts=contacts,
-                               success=bool(success), object_rise=float(rise), slip=slip,
-                               sim_seconds=sim_seconds)
+                               success=bool(success), object_rise=float(rise), slip=slip)
         finally:
+            # always clean up, even if something failed, ready for the next grasp
             gripper.remove()
             obj.remove()

@@ -1,34 +1,26 @@
-"""Exceptions raised by the simulation layer.
+"""Errors raised by the simulation layer.
 
-They all derive from SimulationError so the controller can catch one type and
-show a clean message in the GUI, without needing to know PyBullet details.
+Everything derives from SimulationError, so the controller/GUI can catch one
+type and show the message without knowing anything about PyBullet.
 """
 
 
 class SimulationError(Exception):
-    """Base class for every error raised by the PyBullet simulation layer."""
-
-
-class PhysicsConnectionError(SimulationError):
-    """PyBullet could not connect, or an operation needed a live connection."""
-
-
-class AssetNotFoundError(SimulationError):
-    """A URDF or mesh file that a gripper or object needs is missing."""
+    """Base class for every simulation error."""
 
 
 class UnknownComponentError(SimulationError):
-    """A gripper, object or sampler name is not in the registry."""
+    """A gripper or object name that is not registered."""
 
 
 class InvalidParameterError(SimulationError):
-    """A user-supplied parameter (e.g. number of grasps) is out of range."""
+    """A user parameter (e.g. number of grasps) is out of range."""
 
 
 class SimulationCancelled(SimulationError):
-    """The caller asked a long-running data collection to stop early."""
+    """The user stopped a running data collection."""
 
 
 class SeedReuseWarning(UserWarning):
-    """The predictor is being evaluated with a seed that also generated its
-    training data, so the "unseen" test grasps are not actually unseen."""
+    """The test phase uses a seed that also made the training data, so the
+    'new' grasps would just repeat training grasps."""

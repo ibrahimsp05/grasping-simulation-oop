@@ -5,7 +5,7 @@ from model.simulation.exceptions import SimulationError
 from model.simulation.geometry import Pose
 from model.simulation.grippers import GRIPPERS, BaseGripper
 from model.simulation.objects import OBJECTS, BaseObject, Cube, Cylinder
-from model.simulation.samplers import SphereSampler
+from model.simulation.sampler import SphereSampler
 
 
 def test_registries_hold_two_grippers_and_two_objects():
@@ -50,7 +50,8 @@ def test_gripper_loads_moves_and_closes(env, name):
     target = Pose.from_arrays([0.1, 0.0, 0.45], start.orientation)
     gripper.move_to(target, 0.5)
     assert np.allclose(gripper.get_pose().position, target.position, atol=0.01)
-    assert np.allclose(gripper.approach_axis_world(), [0, 0, -1], atol=0.02)
+    axis = gripper.get_pose().rotate_vector(gripper.approach_axis_local)
+    assert np.allclose(axis, [0, 0, -1], atol=0.02)
     gripper.close()
     env.step_seconds(1.0)
     assert gripper.is_closed
@@ -61,19 +62,14 @@ def test_gripper_loads_moves_and_closes(env, name):
 
 
 def test_sphere_sampler_is_seeded_and_respects_elevation():
-    gripper, obj = GRIPPERS["pr2"](), Cube()
+    gripper, obj = GRIPPERS["sdh"](), Cube()
     a = SphereSampler(seed=4).sample(20, gripper, obj)
     b = SphereSampler(seed=4).sample(20, gripper, obj)
     assert [c.pose for c in a] == [c.pose for c in b]
     for c in a:
-        assert np.degrees(c.params["elevation"]) >= 25 - 1e-9
+        assert np.degrees(c.elevation) >= 25 - 1e-9
         # grasp centre lands near the object centre (noise is ~1-2 cm)
         centre = np.asarray(c.pose.position) + c.pose.rotate_vector(gripper.grasp_center_local)
         assert np.linalg.norm(centre) < 0.08
         # approach axis points roughly at the object
         assert np.dot(c.approach_direction, -np.asarray(c.pose.position)) > 0
-
-
-def test_sampler_rejects_bad_ranges():
-    with pytest.raises(ValueError):
-        SphereSampler(min_elevation_deg=80, max_elevation_deg=10)

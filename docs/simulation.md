@@ -13,7 +13,7 @@ pip install -r requirements.txt
 python scripts/collect_dataset.py --gripper robotiq --object cube --n 140  # balanced, 70 + 70
 python scripts/collect_dataset.py --all-pairs --n 140 --seed 0 --out data/grasps_all_pairs_140.csv
 python scripts/demo_grasp.py --gripper sdh --object cylinder --n 5      # watch it in the GUI
-python scripts/demo_grasp.py --all-pairs --n 4                        # GUI, all 4 pairs, half known successes
+python scripts/demo_grasp.py --all-pairs                              # GUI, all 4 pairs, half known successes
 python scripts/plot_grasps.py data/grasps_all_pairs_140.csv --out docs/grasps.png
 python scripts/evaluate_predictor.py data/grasps_all_pairs_140.csv      # test phase, new seed
 python -m pytest tests/simulation
@@ -22,8 +22,7 @@ python -m pytest tests/simulation
 `data/grasps_all_pairs_140.csv` is a ready-made dataset: 140 balanced rows for
 each of Robotiq/cube, Robotiq/cylinder, SDH/cube and SDH/cylinder (560 rows),
 generated with `--all-pairs --n 140 --seed 0`. Both hands are the Moodle
-models (Robotiq 2F-85 and Schunk SDH); the PR2 gripper from `pybullet_data` is
-still available as `--gripper pr2` but is not part of the default dataset.
+models (Robotiq 2F-85 and Schunk SDH).
 
 ## Planned pose vs. measured pose
 
@@ -67,12 +66,28 @@ seeds from the CSV, trains a random forest per gripper/object pair, and tests
 each one on `--n` new grasps. `data/evaluation_seed12345.csv` is its output
 for the bundled dataset.
 
+## Code map (read in this order)
+
+| File | What it does |
+|---|---|
+| `config.py` | every number: timings, lift height, forces |
+| `geometry.py` | `Pose` (position + quaternion) and rotation helpers |
+| `environment.py` | one PyBullet world: connect, plane, gravity, step |
+| `objects/` | `BaseObject` (spawn/remove/pose) → `Cube`, `Cylinder` (shape only) |
+| `grippers/` | `BaseGripper` (load, constraint, move, contacts) → `Robotiq2F85Gripper`, `SchunkSDHGripper` (finger control only) |
+| `sampler.py` | `BaseSampler` → `SphereSampler`: random approach directions + noise |
+| `grasp_types.py` | `GraspCandidate`, `GraspResult` and the CSV row layout |
+| `grasp_executor.py` | one grasp: approach, close, lift, hold, label |
+| `data_collector.py` | loop of grasps until balanced |
+| `dataset.py` | `GraspDataset`: DataFrame views, balancing, seeds, CSV |
+| `simulation_service.py` | facade used by the GUI/scripts, incl. the test phase |
+
 ## How it maps to the brief
 
 | Brief requirement | Where |
 |---|---|
-| At least two grippers, two objects, no repeated code (inheritance) | `grippers/` (`BaseGripper` → `Robotiq2F85Gripper`, `SchunkSDHGripper`; extra `TwoFingerGripper` → `PR2Gripper`), `objects/` (`BaseObject` → `Cube`, `Cylinder`) |
-| Sampling strategy: sphere around the object, approach along radii, distance variation, Gaussian noise | `samplers/sphere_sampler.py` |
+| At least two grippers, two objects, no repeated code (inheritance) | `grippers/` (`BaseGripper` → `Robotiq2F85Gripper`, `SchunkSDHGripper`), `objects/` (`BaseObject` → `Cube`, `Cylinder`) |
+| Sampling strategy: sphere around the object, approach along radii, distance variation, Gaussian noise | `sampler.py` (`BaseSampler` → `SphereSampler`) |
 | Open fingers, go to approach pose, advance, close, lift, hold | `grasp_executor.py` |
 | Success = held for more than 3 s after lifting, no slip/drop | `GraspExecutor.execute` (`hold_seconds = 3.5`, rise and slip checks) |
 | Gripper pose relative to the object, measured before lifting | `GraspResult.relative_pose` |
@@ -87,7 +102,7 @@ for the bundled dataset.
 from model.simulation import SimulationService, SimulationRequest, SimulationError
 
 service = SimulationService()
-service.available_grippers()   # ['pr2', 'robotiq', 'sdh'] -> fill a combo box
+service.available_grippers()   # ['robotiq', 'sdh'] -> fill a combo box
 service.available_objects()    # ['cube', 'cylinder']
 
 request = SimulationRequest(gripper="robotiq", object="cube", n_grasps=140, seed=0)
@@ -158,8 +173,6 @@ classDiagram
         #_drive_fingers(closed)*
         #_on_step()
     }
-    class TwoFingerGripper
-    class PR2Gripper
     class Robotiq2F85Gripper
     class SchunkSDHGripper
     class BaseObject {
@@ -195,8 +208,6 @@ classDiagram
     class GraspCandidate
     class GraspResult
 
-    BaseGripper <|-- TwoFingerGripper
-    TwoFingerGripper <|-- PR2Gripper
     BaseGripper <|-- Robotiq2F85Gripper
     BaseGripper <|-- SchunkSDHGripper
     BaseObject <|-- Cube
@@ -237,14 +248,12 @@ classDiagram
   2F-85 (two fingers) and the Schunk SDH (three fingers). The Robotiq linkage
   is hard to simulate without closed chains, so its success rate on random
   samples is low and balanced collection over-samples more (the attempt cap is
-  40x the per-class target). The PR2 gripper from `pybullet_data`, used in the
-  module's example scripts, stays available as an extra hand.
+  40x the per-class target).
 
 ## Known limitations / ideas
 
 * Success rates on random samples: Robotiq cube ~7%, Robotiq cylinder ~13%,
-  SDH cube ~16%, SDH cylinder ~35% (PR2, not in the dataset: cube ~17%,
-  cylinder ~43%) (low-elevation side grasps mostly fail), which is why
+  SDH cube ~16%, SDH cylinder ~35% (low-elevation side grasps mostly fail), which is why
   collection is balanced by over-sampling.
 * Euler angles wrap at ±π; the 7-D quaternion features avoid this.
 * Bonus ideas already supported by the data: contact points per finger

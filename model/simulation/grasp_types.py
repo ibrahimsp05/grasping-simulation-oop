@@ -2,25 +2,24 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from .geometry import Pose
 
-#: 6-D pose features (brief: three translations + three rotations)
+LABEL_COLUMN = "success"
+# 6-D pose features (brief: three translations + three rotations)
 POSE_FEATURES_6D = ["x", "y", "z", "roll", "pitch", "yaw"]
-#: 7-D alternative with the orientation as a quaternion
+# 7-D alternative with the orientation as a quaternion (no angle wrap-around)
 POSE_FEATURES_7D = ["x", "y", "z", "qx", "qy", "qz", "qw"]
-#: prefix of the columns holding the *planned* candidate pose
+# the same columns for the PLANNED pose. The classifier trains on these,
+# because the planned pose is all it has when predicting a new grasp.
 PLANNED_PREFIX = "planned_"
-#: planned candidate pose (object frame, before anything moves). This is all a
-#: classifier can see at prediction time, so it is the default training input.
 PLANNED_POSE_FEATURES_6D = [PLANNED_PREFIX + c for c in POSE_FEATURES_6D]
 PLANNED_POSE_FEATURES_7D = [PLANNED_PREFIX + c for c in POSE_FEATURES_7D]
-LABEL_COLUMN = "success"
 
 
 def pose_columns(pose: Pose, prefix: str = "") -> dict:
-    """x, y, z, roll, pitch, yaw, qx, qy, qz, qw of a pose, optionally prefixed."""
+    """{x, y, z, roll, pitch, yaw, qx, qy, qz, qw} of a pose, names prefixed."""
     x, y, z = pose.position
     qx, qy, qz, qw = pose.orientation
     roll, pitch, yaw = pose.euler
@@ -31,39 +30,33 @@ def pose_columns(pose: Pose, prefix: str = "") -> dict:
 
 @dataclass(frozen=True)
 class GraspCandidate:
-    """A planned grasp, expressed in the object's frame.
-
-    `pose` is the gripper *base* pose relative to the object. `approach_direction`
-    is the unit vector (object frame) the gripper travels along while advancing.
-    """
+    """A planned grasp in the object's frame: the gripper BASE pose, and the
+    direction the hand moves along while advancing."""
 
     pose: Pose
     approach_direction: tuple[float, float, float]
-    sampler: str = ""
-    params: dict = field(default_factory=dict, compare=False)
+    elevation: float = 0.0     # rad above the ground the hand comes from (for checks)
 
 
 @dataclass
 class GraspResult:
-    """Outcome of executing one GraspCandidate in simulation."""
+    """What happened when one candidate was executed."""
 
     gripper: str
     object: str
     candidate: GraspCandidate
-    relative_pose: Pose              # gripper base in object frame, measured before lifting
-    contacts: dict[str, int]         # contact points per finger, measured before lifting
+    relative_pose: Pose          # gripper base in the object frame, after closing, before lifting
+    contacts: dict[str, int]     # contact points per finger, after closing
     success: bool
-    object_rise: float               # m, object height gain at the end of the hold
-    slip: float                      # m, object drift relative to the gripper during the hold
-    sim_seconds: float = 0.0
+    object_rise: float           # m the object went up by the end of the hold
+    slip: float                  # m the object moved inside the hand during the hold
 
     @property
     def label(self) -> int:
         return int(self.success)
 
     def to_row(self) -> dict:
-        """Flat dict for a pandas row: planned pose first, then the pose
-        measured after closing, contacts, metadata, and the label last."""
+        """One CSV row: planned pose, measured pose, contacts, metadata, label last."""
         row = pose_columns(self.candidate.pose, PLANNED_PREFIX)
         row.update(pose_columns(self.relative_pose))
         for finger, count in self.contacts.items():
