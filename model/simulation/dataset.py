@@ -1,8 +1,17 @@
 """Grasp dataset as a pandas DataFrame, plus balancing.
 
-Column order follows the brief: pose features first, the label last. Extra
-columns (contacts, gripper/object names, diagnostics and the sampler `seed`
-that generated each row) are kept in the full table but dropped by
+Column order follows the brief: pose features first, the label last. Each row
+holds two poses of the gripper base in the object frame:
+
+* `planned_x ... planned_qw` - the candidate pose the sampler planned, before
+  anything moved. This is what a classifier sees when it predicts a new grasp,
+  so it is the default training input (`training_frame()`).
+* `x ... qw` - the pose measured after the fingers closed (before lifting),
+  kept for analysis; it is shifted by the closing fingers, so it is not
+  available at prediction time.
+
+Extra columns (contacts, gripper/object names, diagnostics and the sampler
+`seed` that generated each row) are kept in the full table but dropped by
 `training_frame()` unless asked for.
 """
 
@@ -13,7 +22,7 @@ from typing import Iterable, Sequence
 
 import pandas as pd
 
-from .grasp_types import LABEL_COLUMN, POSE_FEATURES_6D, GraspResult
+from .grasp_types import LABEL_COLUMN, PLANNED_POSE_FEATURES_6D, GraspResult
 
 #: column holding the sampler seed that generated each row
 SEED_COLUMN = "seed"
@@ -62,8 +71,10 @@ class GraspDataset:
         """Full table (a copy, so callers cannot corrupt the dataset)."""
         return self._frame.copy()
 
-    def training_frame(self, features: Sequence[str] = POSE_FEATURES_6D) -> pd.DataFrame:
-        """Only the chosen feature columns followed by the label column."""
+    def training_frame(self, features: Sequence[str] = PLANNED_POSE_FEATURES_6D) -> pd.DataFrame:
+        """Only the chosen feature columns followed by the label column
+        (default: the planned 6-D pose, matching what `evaluate_predictor` feeds
+        the classifier)."""
         missing = [c for c in features if c not in self._frame.columns]
         if missing:
             raise KeyError(f"dataset has no columns {missing}")

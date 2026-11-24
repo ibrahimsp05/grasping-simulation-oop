@@ -2,10 +2,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from model.simulation import (DEFAULT_EVALUATION_SEED, LABEL_COLUMN, POSE_FEATURES_6D,
-                              SEED_COLUMN, GraspCandidate, GraspDataset, GraspExecutor,
-                              InvalidParameterError, SeedReuseWarning, SimulationRequest,
-                              SimulationService, UnknownComponentError)
+from model.simulation import (DEFAULT_EVALUATION_SEED, LABEL_COLUMN,
+                              PLANNED_POSE_FEATURES_6D, PLANNED_POSE_FEATURES_7D,
+                              POSE_FEATURES_6D, SEED_COLUMN, GraspCandidate, GraspDataset,
+                              GraspExecutor, InvalidParameterError, SeedReuseWarning,
+                              SimulationRequest, SimulationService, UnknownComponentError)
 from model.simulation.grippers import PR2Gripper
 from model.simulation.objects import Cube
 
@@ -32,9 +33,22 @@ def test_result_row_has_features_first_and_label_last(env):
     result = GraspExecutor(env, gripper, Cube()).execute(top_down(gripper))
     ds = GraspDataset.from_results([result])
     cols = list(ds.frame.columns)
-    assert cols[:6] == POSE_FEATURES_6D and cols[-1] == LABEL_COLUMN
+    assert cols[:6] == PLANNED_POSE_FEATURES_6D and cols[-1] == LABEL_COLUMN
+    assert set(POSE_FEATURES_6D) <= set(cols)       # measured pose kept too
     # relative pose: gripper base sits above the cube along +z
     assert ds.frame.loc[0, "z"] > 0.2
+
+
+def test_row_stores_the_planned_candidate_pose(env):
+    gripper = PR2Gripper()
+    candidate = top_down(gripper)
+    row = GraspExecutor(env, gripper, Cube()).execute(candidate).to_row()
+    planned = [row[c] for c in PLANNED_POSE_FEATURES_7D]
+    assert planned == pytest.approx(list(candidate.pose.position) + list(candidate.pose.orientation))
+    # the training rows and the test-phase features use the same columns
+    X = SimulationService.candidate_features([candidate])
+    assert list(X.columns) == PLANNED_POSE_FEATURES_6D
+    assert X.iloc[0].tolist() == pytest.approx([row[c] for c in PLANNED_POSE_FEATURES_6D])
 
 
 def test_dataset_balancing():
@@ -63,7 +77,7 @@ def test_service_collects_balanced_data_and_reports_progress(fast_config):
                                 on_progress=seen.append)
     assert len(ds) == 6 and ds.is_balanced
     assert seen and seen[-1].fraction_done == pytest.approx(1.0)
-    assert list(ds.training_frame().columns) == POSE_FEATURES_6D + [LABEL_COLUMN]
+    assert list(ds.training_frame().columns) == PLANNED_POSE_FEATURES_6D + [LABEL_COLUMN]
 
 
 def test_service_can_be_cancelled(fast_config):
@@ -78,6 +92,7 @@ def test_evaluate_predictor_with_any_callable(fast_config):
     out = service.evaluate_predictor(lambda X: np.ones(len(X)), "pr2", "cube", n=3, seed=5)
     assert len(out) == 3
     assert set(out.columns) >= {"seed", "predicted", "actual", "correct"}
+    assert set(PLANNED_POSE_FEATURES_6D) <= set(out.columns)
     assert (out["predicted"] == 1).all()
 
 
@@ -85,7 +100,7 @@ def test_all_pairs_dataset_covers_every_combination(fast_config):
     ds = SimulationService(fast_config).run_all_pairs(2, seed=3)
     frame = ds.frame
     assert len(frame) == 2 * 4 and ds.is_balanced
-    assert set(zip(frame.gripper, frame.object)) == {(g, o) for g in ("pr2", "sdh")
+    assert set(zip(frame.gripper, frame.object)) == {(g, o) for g in ("robotiq", "sdh")
                                                        for o in ("cube", "cylinder")}
     assert not frame.filter(like="contacts_").isna().any().any()
     assert frame.columns[-1] == LABEL_COLUMN
@@ -95,7 +110,7 @@ def test_dataset_records_seed_between_features_and_label(fast_config):
     ds = SimulationService(fast_config).run_collection(
         SimulationRequest("pr2", "cube", n_grasps=2, seed=7))
     cols = list(ds.frame.columns)
-    assert cols[:6] == POSE_FEATURES_6D and cols[-1] == LABEL_COLUMN
+    assert cols[:6] == PLANNED_POSE_FEATURES_6D and cols[-1] == LABEL_COLUMN
     assert SEED_COLUMN in cols and cols.index(SEED_COLUMN) < cols.index(LABEL_COLUMN)
     assert ds.seeds == {7}
     # the seed is metadata, never a training feature

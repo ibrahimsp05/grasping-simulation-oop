@@ -70,7 +70,7 @@ class GraspDataCollector:
                          should_stop: StopCheck | None = None) -> GraspDataset:
         if per_class < 1:
             raise InvalidParameterError("samples per class must be at least 1")
-        max_attempts = max_attempts or per_class * 20
+        max_attempts = max_attempts or per_class * 40
         raw = self._loop(lambda s, f, a: (s >= per_class and f >= per_class) or a >= max_attempts,
                          per_class, max_attempts, on_progress, should_stop)
         counts = raw.class_counts()

@@ -7,6 +7,10 @@ records the seed of every row (`seed` column), so by default the script picks
 a seed that none of them used; an explicit --seed that matches a training seed
 prints a SeedReuseWarning.
 
+The classifier is trained on the planned candidate pose (`planned_x ...
+planned_yaw`), because that is what the test phase can give it before a grasp
+is executed; the measured post-close pose (`x ... yaw`) is not used.
+
     python scripts/evaluate_predictor.py data/grasps_all_pairs_140.csv
     python scripts/evaluate_predictor.py data/grasps_all_pairs_140.csv --n 20 --seed 777
 """
@@ -23,7 +27,7 @@ from sklearn.ensemble import RandomForestClassifier
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from model.simulation import (LABEL_COLUMN, POSE_FEATURES_6D, GraspDataset,  # noqa: E402
+from model.simulation import (LABEL_COLUMN, PLANNED_POSE_FEATURES_6D, GraspDataset,  # noqa: E402
                               SeedReuseWarning, SimulationError, SimulationService)
 
 
@@ -47,11 +51,17 @@ def main(argv=None) -> int:
     print(f"training seeds {sorted(training_seeds)}  ->  evaluation seed {seed}")
 
     frame = dataset.frame
+    missing = [c for c in PLANNED_POSE_FEATURES_6D if c not in frame.columns]
+    if missing:
+        print(f"error: the CSV has no planned pose columns {missing}; regenerate it with "
+              f"collect_dataset.py", file=sys.stderr)
+        return 1
     results = []
     try:
         for (gripper, obj), rows in frame.groupby(["gripper", "object"]):
             clf = RandomForestClassifier(n_estimators=200, random_state=0)
-            clf.fit(rows[POSE_FEATURES_6D], rows[LABEL_COLUMN])
+            # train on the planned pose: the only pose known before a new grasp runs
+            clf.fit(rows[PLANNED_POSE_FEATURES_6D], rows[LABEL_COLUMN])
             with warnings.catch_warnings():
                 warnings.simplefilter("always", SeedReuseWarning)
                 out = service.evaluate_predictor(clf.predict, gripper, obj, n=args.n, seed=seed,

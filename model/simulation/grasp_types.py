@@ -10,7 +10,23 @@ from .geometry import Pose
 POSE_FEATURES_6D = ["x", "y", "z", "roll", "pitch", "yaw"]
 #: 7-D alternative with the orientation as a quaternion
 POSE_FEATURES_7D = ["x", "y", "z", "qx", "qy", "qz", "qw"]
+#: prefix of the columns holding the *planned* candidate pose
+PLANNED_PREFIX = "planned_"
+#: planned candidate pose (object frame, before anything moves). This is all a
+#: classifier can see at prediction time, so it is the default training input.
+PLANNED_POSE_FEATURES_6D = [PLANNED_PREFIX + c for c in POSE_FEATURES_6D]
+PLANNED_POSE_FEATURES_7D = [PLANNED_PREFIX + c for c in POSE_FEATURES_7D]
 LABEL_COLUMN = "success"
+
+
+def pose_columns(pose: Pose, prefix: str = "") -> dict:
+    """x, y, z, roll, pitch, yaw, qx, qy, qz, qw of a pose, optionally prefixed."""
+    x, y, z = pose.position
+    qx, qy, qz, qw = pose.orientation
+    roll, pitch, yaw = pose.euler
+    values = {"x": x, "y": y, "z": z, "roll": roll, "pitch": pitch, "yaw": yaw,
+              "qx": qx, "qy": qy, "qz": qz, "qw": qw}
+    return {prefix + k: float(v) for k, v in values.items()}
 
 
 @dataclass(frozen=True)
@@ -46,12 +62,10 @@ class GraspResult:
         return int(self.success)
 
     def to_row(self) -> dict:
-        """Flat dict for a pandas row: pose features first, label last."""
-        x, y, z = self.relative_pose.position
-        qx, qy, qz, qw = self.relative_pose.orientation
-        roll, pitch, yaw = self.relative_pose.euler
-        row = {"x": x, "y": y, "z": z, "roll": roll, "pitch": pitch, "yaw": yaw,
-               "qx": qx, "qy": qy, "qz": qz, "qw": qw}
+        """Flat dict for a pandas row: planned pose first, then the pose
+        measured after closing, contacts, metadata, and the label last."""
+        row = pose_columns(self.candidate.pose, PLANNED_PREFIX)
+        row.update(pose_columns(self.relative_pose))
         for finger, count in self.contacts.items():
             row[f"contacts_{finger}"] = count
         row["contacts_total"] = sum(self.contacts.values())

@@ -20,7 +20,7 @@ from model.simulation import GraspExecutor, SimulationEnvironment, SimulationSer
 def main(argv=None) -> int:
     service = SimulationService()
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--gripper", choices=service.available_grippers(), default="pr2")
+    ap.add_argument("--gripper", choices=service.available_grippers(), default="robotiq")
     ap.add_argument("--object", choices=service.available_objects(), default="cube")
     ap.add_argument("--n", type=int, default=5)
     ap.add_argument("--seed", type=int, default=0)

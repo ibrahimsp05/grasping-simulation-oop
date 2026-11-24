@@ -21,7 +21,8 @@ from .dataset import SEED_COLUMN, GraspDataset
 from .environment import SimulationEnvironment
 from .exceptions import InvalidParameterError, SeedReuseWarning, UnknownComponentError
 from .grasp_executor import GraspExecutor
-from .grasp_types import POSE_FEATURES_6D, GraspCandidate, GraspResult
+from .grasp_types import (PLANNED_POSE_FEATURES_6D, PLANNED_PREFIX, GraspCandidate,
+                          GraspResult, pose_columns)
 from .grippers import GRIPPERS
 from .grippers.base_gripper import BaseGripper
 from .objects import OBJECTS
@@ -30,8 +31,9 @@ from .samplers import SAMPLERS
 from .samplers.base_sampler import BaseSampler
 
 MAX_GRASPS_PER_RUN = 5000
-#: gripper/object pairs used for the coursework dataset (two hands x two objects)
-DATASET_GRIPPERS = ("pr2", "sdh")
+#: gripper/object pairs used for the coursework dataset: the two Moodle hands
+#: (Robotiq 2F-85, Schunk SDH) x two objects
+DATASET_GRIPPERS = ("robotiq", "sdh")
 DATASET_OBJECTS = ("cube", "cylinder")
 #: default seed for the classifier test phase. Training data defaults to seed 0
 #: (pair seeds 0, 1, 100, 101 for `run_all_pairs`), so the two never overlap.
@@ -161,15 +163,11 @@ class SimulationService:
 
     @staticmethod
     def candidate_features(candidates: Sequence[GraspCandidate],
-                           features: Sequence[str] = POSE_FEATURES_6D) -> pd.DataFrame:
-        """Planned poses as a feature table, ready for classifier.predict()."""
-        rows = []
-        for c in candidates:
-            x, y, z = c.pose.position
-            qx, qy, qz, qw = c.pose.orientation
-            roll, pitch, yaw = c.pose.euler
-            rows.append({"x": x, "y": y, "z": z, "roll": roll, "pitch": pitch, "yaw": yaw,
-                         "qx": qx, "qy": qy, "qz": qz, "qw": qw})
+                           features: Sequence[str] = PLANNED_POSE_FEATURES_6D) -> pd.DataFrame:
+        """Planned poses as a feature table, ready for classifier.predict().
+        Columns are named like the dataset's `planned_*` columns, so a model
+        trained on `training_frame()` gets the same inputs here."""
+        rows = [pose_columns(c.pose, PLANNED_PREFIX) for c in candidates]
         return pd.DataFrame(rows)[list(features)]
 
     def execute_candidates(self, gripper: str, obj: str, candidates: Sequence[GraspCandidate],
@@ -200,7 +198,7 @@ class SimulationService:
 
     def evaluate_predictor(self, predict: Callable[[pd.DataFrame], Sequence[int]],
                            gripper: str, obj: str, n: int = 10, seed: int | None = None,
-                           features: Sequence[str] = POSE_FEATURES_6D,
+                           features: Sequence[str] = PLANNED_POSE_FEATURES_6D,
                            gui: bool = False,
                            training_seeds: Iterable[int] | GraspDataset | None = None
                            ) -> pd.DataFrame:
@@ -213,6 +211,10 @@ class SimulationService:
         dataset (or its seeds) as `training_seeds`: with `seed=None` a free seed
         is picked (DEFAULT_EVALUATION_SEED unless taken), and an explicit seed
         that matches a training seed raises a `SeedReuseWarning`.
+
+        `predict` receives the planned candidate poses (`features`, default
+        `planned_x ... planned_yaw`), the same columns the training CSV holds,
+        so train on `dataset.training_frame()` / the `planned_*` columns.
 
         Returns one row per grasp with `seed`, `predicted`, `actual` and
         `correct`; accuracy is `frame["correct"].mean()`.

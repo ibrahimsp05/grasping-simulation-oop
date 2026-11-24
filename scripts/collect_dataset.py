@@ -1,7 +1,7 @@
 """Command-line data collection (no GUI needed).
 
 Examples (run from the repository root):
-    python scripts/collect_dataset.py --gripper pr2 --object cube --n 140
+    python scripts/collect_dataset.py --gripper robotiq --object cube --n 140
     python scripts/collect_dataset.py --all-pairs --n 140 --out storage/grasps_all.csv
     python scripts/collect_dataset.py --gripper sdh --object cylinder --n 10 --gui
 """
@@ -27,7 +27,7 @@ def print_progress(p: CollectionProgress) -> None:
 def main(argv=None) -> int:
     service = SimulationService()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--gripper", choices=service.available_grippers(), default="pr2")
+    ap.add_argument("--gripper", choices=service.available_grippers(), default="robotiq")
     ap.add_argument("--object", choices=service.available_objects(), default="cube")
     ap.add_argument("--all-pairs", action="store_true", help="every gripper x object combination")
     ap.add_argument("--n", type=int, default=140, help="rows per gripper/object pair")

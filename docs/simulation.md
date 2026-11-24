@@ -10,8 +10,8 @@ ML code only see plain Python objects and DataFrames.
 
 ```bash
 pip install -r requirements.txt
-python scripts/collect_dataset.py --gripper pr2 --object cube --n 140   # balanced, 70 + 70
-python scripts/collect_dataset.py --all-pairs --n 140                   # 2 grippers x 2 objects
+python scripts/collect_dataset.py --gripper robotiq --object cube --n 140  # balanced, 70 + 70
+python scripts/collect_dataset.py --all-pairs --n 140 --seed 0 --out data/grasps_all_pairs_140.csv
 python scripts/demo_grasp.py --gripper sdh --object cylinder --n 5      # watch it in the GUI
 python scripts/plot_grasps.py data/grasps_all_pairs_140.csv --out docs/grasps.png
 python scripts/evaluate_predictor.py data/grasps_all_pairs_140.csv      # test phase, new seed
@@ -19,8 +19,26 @@ python -m pytest tests/simulation
 ```
 
 `data/grasps_all_pairs_140.csv` is a ready-made dataset: 140 balanced rows for
-each of PR2/cube, PR2/cylinder, SDH/cube and SDH/cylinder (560 rows),
-generated with `--all-pairs --n 140 --seed 0`.
+each of Robotiq/cube, Robotiq/cylinder, SDH/cube and SDH/cylinder (560 rows),
+generated with `--all-pairs --n 140 --seed 0`. Both hands are the Moodle
+models (Robotiq 2F-85 and Schunk SDH); the PR2 gripper from `pybullet_data` is
+still available as `--gripper pr2` but is not part of the default dataset.
+
+## Planned pose vs. measured pose
+
+Every row stores the gripper base pose relative to the object twice:
+
+| Columns | What it is | Use |
+|---|---|---|
+| `planned_x, planned_y, planned_z, planned_roll, planned_pitch, planned_yaw` (+ `planned_qx..planned_qw`) | the candidate pose the sampler planned, before anything moves | **classifier input** |
+| `x, y, z, roll, pitch, yaw` (+ `qx..qw`) | `gripper.get_pose()` after the fingers close, before lifting | analysis only |
+
+The test phase predicts a new grasp from its planned pose, before it is
+executed, so a classifier trained on the measured post-close pose would see
+different inputs at test time. `training_frame()` therefore defaults to
+`PLANNED_POSE_FEATURES_6D`, `SimulationService.candidate_features()` returns
+columns with the same `planned_*` names, and `evaluate_predictor` (and
+`scripts/evaluate_predictor.py`) train and predict on them.
 
 ## Seeds: training data vs. test phase
 
@@ -30,7 +48,7 @@ before `success`), so the pose features stay first and `success` stays last;
 `training_frame()` and the ML code never use it as a feature. A single
 `run_collection` uses `SimulationRequest.seed`; `run_all_pairs(seed=s)` gives
 each pair its own seed `s + 100*gripper_index + object_index`, so the bundled
-CSV contains seeds 0 (PR2/cube), 1 (PR2/cylinder), 100 (SDH/cube) and
+CSV contains seeds 0 (Robotiq/cube), 1 (Robotiq/cylinder), 100 (SDH/cube) and
 101 (SDH/cylinder). An unseeded run leaves the column empty.
 
 The test phase must use grasps the classifier has never seen. The sampler is
@@ -52,12 +70,12 @@ for the bundled dataset.
 
 | Brief requirement | Where |
 |---|---|
-| At least two grippers, two objects, no repeated code (inheritance) | `grippers/` (`BaseGripper` → `TwoFingerGripper` → `PR2Gripper`; `SchunkSDHGripper`; optional `Robotiq2F85Gripper`), `objects/` (`BaseObject` → `Cube`, `Cylinder`) |
+| At least two grippers, two objects, no repeated code (inheritance) | `grippers/` (`BaseGripper` → `Robotiq2F85Gripper`, `SchunkSDHGripper`; extra `TwoFingerGripper` → `PR2Gripper`), `objects/` (`BaseObject` → `Cube`, `Cylinder`) |
 | Sampling strategy: sphere around the object, approach along radii, distance variation, Gaussian noise | `samplers/sphere_sampler.py` |
 | Open fingers, go to approach pose, advance, close, lift, hold | `grasp_executor.py` |
 | Success = held for more than 3 s after lifting, no slip/drop | `GraspExecutor.execute` (`hold_seconds = 3.5`, rise and slip checks) |
 | Gripper pose relative to the object, measured before lifting | `GraspResult.relative_pose` |
-| 6-D (x, y, z, roll, pitch, yaw) or 7-D (quaternion) features, plus contacts per finger | `grasp_types.py`, `GraspResult.to_row` |
+| 6-D (x, y, z, roll, pitch, yaw) or 7-D (quaternion) features, planned (`planned_*`) and measured, plus contacts per finger | `grasp_types.py`, `GraspResult.to_row` |
 | DataFrame with features first and the label last, balanced, ≥120–140 rows | `dataset.py` (`GraspDataset.training_frame`, `.balanced`) |
 | Test phase: new grasps from the same sampler, predict, execute, report accuracy (≥10) | `SimulationService.evaluate_predictor` |
 | Errors handled cleanly, layers loosely coupled | `exceptions.py` (`SimulationError` hierarchy), `SimulationService` facade |
@@ -71,7 +89,7 @@ service = SimulationService()
 service.available_grippers()   # ['pr2', 'robotiq', 'sdh'] -> fill a combo box
 service.available_objects()    # ['cube', 'cylinder']
 
-request = SimulationRequest(gripper="pr2", object="cube", n_grasps=140, seed=0)
+request = SimulationRequest(gripper="robotiq", object="cube", n_grasps=140, seed=0)
 try:
     dataset = service.run_collection(
         request,
@@ -81,12 +99,13 @@ try:
 except SimulationError as exc:
     view.show_error(str(exc))          # every simulation failure is a SimulationError
 
-df = dataset.training_frame()          # x, y, z, roll, pitch, yaw, success
-full = dataset.frame                   # + quaternion, contacts, gripper, object, rise, slip, seed
+df = dataset.training_frame()          # planned_x ... planned_yaw, success
+full = dataset.frame                   # + measured pose, quaternions, contacts, gripper, object, rise, slip, seed
 
 # testing phase with any fitted scikit-learn model, on a seed the training
-# data did not use (warns with SeedReuseWarning if you pass one that it did)
-results = service.evaluate_predictor(clf.predict, "pr2", "cube", n=10,
+# data did not use (warns with SeedReuseWarning if you pass one that it did).
+# clf must be fitted on df (the planned_* columns): that is what predict() gets.
+results = service.evaluate_predictor(clf.predict, "robotiq", "cube", n=10,
                                      training_seeds=dataset)
 accuracy = results["correct"].mean()
 ```
@@ -213,15 +232,18 @@ classDiagram
 * **Software mimic joints.** The Robotiq and SDH hands use a per-step hook
   (`_on_step`) to latch fingers shortly after contact, a simple force-limited
   grasp controller that stops one finger from shoving the object out.
-* **Gripper choice.** PR2 (two fingers, from `pybullet_data`, used in the
-  module's example scripts) and the Schunk SDH (three fingers, Moodle assets)
-  form the dataset. The Robotiq 2F-85 is included as a third hand but its
-  linkage is hard to simulate without closed chains, so its success rate is low.
+* **Gripper choice.** The two Moodle hands form the dataset: the Robotiq
+  2F-85 (two fingers) and the Schunk SDH (three fingers). The Robotiq linkage
+  is hard to simulate without closed chains, so its success rate on random
+  samples is low and balanced collection over-samples more (the attempt cap is
+  40x the per-class target). The PR2 gripper from `pybullet_data`, used in the
+  module's example scripts, stays available as an extra hand.
 
 ## Known limitations / ideas
 
-* Success rates on random samples: PR2 cube ~17%, PR2 cylinder ~43%, SDH cube
-  ~16%, SDH cylinder ~35% (low-elevation side grasps mostly fail), which is why
+* Success rates on random samples: Robotiq cube ~7%, Robotiq cylinder ~13%,
+  SDH cube ~16%, SDH cylinder ~35% (PR2, not in the dataset: cube ~17%,
+  cylinder ~43%) (low-elevation side grasps mostly fail), which is why
   collection is balanced by over-sampling.
 * Euler angles wrap at ±π; the 7-D quaternion features avoid this.
 * Bonus ideas already supported by the data: contact points per finger
