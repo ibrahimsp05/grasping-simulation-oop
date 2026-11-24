@@ -13,7 +13,7 @@ pip install -r requirements.txt
 python scripts/collect_dataset.py --gripper robotiq --object cube --n 140  # balanced, 70 + 70
 python scripts/collect_dataset.py --all-pairs --n 140 --seed 0 --out data/grasps_all_pairs_140.csv
 python scripts/demo_grasp.py --gripper sdh --object cylinder --n 5      # watch it in the GUI
-python scripts/demo_grasp.py --all-pairs --n 3                        # GUI, all 4 hand/object pairs
+python scripts/demo_grasp.py --all-pairs --n 4                        # GUI, all 4 pairs, half known successes
 python scripts/plot_grasps.py data/grasps_all_pairs_140.csv --out docs/grasps.png
 python scripts/evaluate_predictor.py data/grasps_all_pairs_140.csv      # test phase, new seed
 python -m pytest tests/simulation

@@ -53,9 +53,14 @@ class SimulationEnvironment:
     """
 
     def __init__(self, gui: bool = False, config: SimulationConfig | None = None,
-                 real_time_gui: bool = True):
+                 real_time_gui: bool = True, playback_speed: float = 1.0):
+        """`playback_speed` only affects how fast the GUI plays (1.0 = real
+        time, 0.5 = half speed); the physics and results are unchanged."""
+        if playback_speed <= 0:
+            raise ValueError("playback_speed must be positive")
         self._gui = gui
         self._real_time_gui = real_time_gui
+        self._playback_speed = playback_speed
         self._config = config or SimulationConfig()
         self._client_id: int | None = None
         self._plane_id: int | None = None
@@ -140,7 +145,7 @@ class SimulationEnvironment:
                 hook()
             p.stepSimulation(physicsClientId=cid)
             if self._gui and self._real_time_gui:
-                time.sleep(self._config.timestep)
+                time.sleep(self._config.timestep / self._playback_speed)
 
     def step_seconds(self, seconds: float) -> None:
         self.step(self._config.steps(seconds))
@@ -151,6 +156,15 @@ class SimulationEnvironment:
         if self._gui:
             p.resetDebugVisualizerCamera(distance, yaw, pitch, list(target),
                                          physicsClientId=self.client_id)
+
+    def draw_text(self, text: str, position=(0.0, 0.0, 0.35), colour=(0, 0, 0),
+                  size: float = 1.5, replace_id: int | None = None) -> int | None:
+        """Label in the GUI (returns its id so it can be replaced later)."""
+        if not self._gui:
+            return None
+        kwargs = {} if replace_id is None else {"replaceItemUniqueId": replace_id}
+        return p.addUserDebugText(text, list(position), list(colour), size,
+                                  physicsClientId=self.client_id, **kwargs)
 
     def draw_line(self, start, end, colour=(1, 0, 0), width: float = 2.0,
                   lifetime: float = 0.0) -> None:
