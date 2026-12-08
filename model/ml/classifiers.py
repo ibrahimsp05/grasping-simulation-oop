@@ -1,8 +1,9 @@
 """Grasp classifiers.
 
-GraspClassifier is an abstract base class. Each subclass only says which
-scikit-learn estimator to use and which hyperparameters to search, so adding
-a new model is one small class (inheritance + polymorphism, no repeated code).
+GraspClassifier wraps one scikit-learn model; each subclass only picks the
+estimator and the hyperparameters to search. PerPairClassifier holds one model
+per (gripper, object) and sends each grasp to the right one. Both implement
+GraspPredictor, which is all the rest of the code relies on.
 """
 
 from __future__ import annotations
@@ -12,35 +13,63 @@ from abc import ABC, abstractmethod
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator
+from sklearn.compose import ColumnTransformer, make_column_selector
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.neural_network import MLPClassifier
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import FunctionTransformer, StandardScaler
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 from sklearn.svm import SVC
 
-from .schema import ANGLE_COLUMNS, POSITION_COLUMNS
+from .schema import CONTACT_PREFIX, PAIR_COLUMNS, POSE_6D, FeatureSet
 
 
-def encode_angles(X: pd.DataFrame) -> np.ndarray:
+def sin_cos(angles) -> np.ndarray:
     """Replace each angle with (sin, cos) so that -pi and +pi look identical."""
-    X = pd.DataFrame(X)
-    parts = [X[POSITION_COLUMNS].to_numpy()]
-    for col in ANGLE_COLUMNS:
-        a = X[col].to_numpy()
-        parts += [np.sin(a)[:, None], np.cos(a)[:, None]]
-    return np.hstack(parts)
+    a = np.asarray(angles, dtype=float)
+    return np.hstack([np.sin(a), np.cos(a)])
 
 
-class GraspClassifier(ABC):
-    """Common interface for every grasp success classifier."""
+def build_preprocessor(feature_set: FeatureSet) -> ColumnTransformer:
+    """Turns a feature table into model inputs; columns not in the set are dropped."""
+    parts = [("position", StandardScaler(), list(feature_set.positions))]
+    if feature_set.angles:
+        parts.append(("angles", make_pipeline(FunctionTransformer(sin_cos), StandardScaler()),
+                      list(feature_set.angles)))
+    if feature_set.numeric:
+        parts.append(("numeric", StandardScaler(), list(feature_set.numeric)))
+    if feature_set.categorical:
+        parts.append(("categorical", OneHotEncoder(handle_unknown="ignore"),
+                      list(feature_set.categorical)))
+    if feature_set.include_contacts:
+        parts.append(("contacts", StandardScaler(),
+                      make_column_selector(pattern=f"^(?:{CONTACT_PREFIX}|fingers_in_contact$)")))
+    return ColumnTransformer(parts, remainder="drop")
+
+
+class GraspPredictor(ABC):
+    """Anything that can predict grasp success from a feature table."""
+
+    name: str = "predictor"
+
+    @abstractmethod
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        """0/1 prediction per grasp."""
+
+    @abstractmethod
+    def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
+        """Probability of success (class 1) per grasp."""
+
+
+class GraspClassifier(GraspPredictor):
+    """One scikit-learn model with its preprocessing."""
 
     name: str = "base"
 
-    def __init__(self, seed: int = 0, encode_angles: bool = True):
+    def __init__(self, seed: int = 0, feature_set: FeatureSet = POSE_6D):
         self.seed = seed
-        self.encode_angles = encode_angles
+        self.feature_set = feature_set
         self.pipeline = self.build_pipeline()
 
     @abstractmethod
@@ -52,11 +81,8 @@ class GraspClassifier(ABC):
         """Hyperparameters to search, keyed as 'clf__<param>'."""
 
     def build_pipeline(self) -> Pipeline:
-        steps = []
-        if self.encode_angles:
-            steps.append(("angles", FunctionTransformer(encode_angles)))
-        steps += [("scale", StandardScaler()), ("clf", self.make_estimator())]
-        return Pipeline(steps)
+        return Pipeline([("prep", build_preprocessor(self.feature_set)),
+                         ("clf", self.make_estimator())])
 
     def fit(self, X, y) -> "GraspClassifier":
         self.pipeline.fit(X, y)
@@ -66,11 +92,42 @@ class GraspClassifier(ABC):
         return self.pipeline.predict(X)
 
     def predict_proba(self, X) -> np.ndarray:
-        """Probability of success (class 1) for each grasp."""
         return self.pipeline.predict_proba(X)[:, 1]
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}(seed={self.seed})"
+        return f"{type(self).__name__}(seed={self.seed}, features={self.feature_set.name})"
+
+
+class PerPairClassifier(GraspPredictor):
+    """A separate fitted GraspClassifier for each (gripper, object) pair."""
+
+    def __init__(self, models: dict[tuple[str, str], GraspPredictor]):
+        if not models:
+            raise ValueError("PerPairClassifier needs at least one pair")
+        self.models = models
+        self.name = "per_pair:" + next(iter(models.values())).name
+
+    def _route(self, X: pd.DataFrame, method: str) -> np.ndarray:
+        missing = [c for c in PAIR_COLUMNS if c not in X.columns]
+        if missing:
+            raise ValueError(f"Per-pair prediction needs columns {missing}")
+        out = np.empty(len(X), dtype=float)
+        keys = list(zip(X["gripper"], X["object"]))
+        for key in set(keys):
+            if key not in self.models:
+                raise ValueError(f"No model trained for gripper/object {key}")
+            rows = np.array([k == key for k in keys])
+            out[rows] = getattr(self.models[key], method)(X[rows])
+        return out
+
+    def predict(self, X) -> np.ndarray:
+        return self._route(X, "predict").astype(int)
+
+    def predict_proba(self, X) -> np.ndarray:
+        return self._route(X, "predict_proba")
+
+    def __repr__(self) -> str:
+        return f"PerPairClassifier({sorted(self.models)})"
 
 
 class LogisticRegressionGrasp(GraspClassifier):
@@ -126,7 +183,7 @@ class MLPGrasp(GraspClassifier):
         }
 
 
-# Registry: the GUI/controller can list and create models by name.
+# The GUI lists and creates models by these names.
 MODEL_REGISTRY: dict[str, type[GraspClassifier]] = {
     cls.name: cls
     for cls in (LogisticRegressionGrasp, SVMGrasp, RandomForestGrasp, KNNGrasp, MLPGrasp)
