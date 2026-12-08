@@ -16,6 +16,7 @@ from model.ml import (  # noqa: E402
     GraspDataset,
     ModelTrainer,
     PerPairClassifier,
+    ThresholdedPredictor,
     create_model,
 )
 from model.ml import FileModelStore, ModelAccessError, evaluation  # noqa: E402
@@ -282,3 +283,31 @@ def test_grasp_configurations_draw_planned_pose():
     frame = pd.read_csv(DATA / "moodle_format_sample.csv")
     data = evaluation.grasp_configurations(frame)
     assert np.allclose(data.positions, frame[["planned_x", "planned_y", "planned_z"]])
+
+
+def test_threshold_changes_predictions_not_probabilities():
+    data = GraspDataset(make_synthetic_grasps(n=120)).balanced()
+    model, _ = ModelTrainer(cv_folds=3).train(create_model("logistic_regression"), data.split())
+    strict = ThresholdedPredictor(model, 0.8)
+    assert (strict.predict_proba(data.X) == model.predict_proba(data.X)).all()
+    assert strict.predict(data.X).sum() <= model.predict(data.X).sum()
+    assert (strict.predict(data.X) == (model.predict_proba(data.X) >= 0.8)).all()
+
+
+def test_threshold_must_be_a_probability():
+    with pytest.raises(ValueError):
+        ThresholdedPredictor(_trained()[0], 1.0)
+
+
+def test_choose_threshold_moves_up_when_most_grasps_fail():
+    # 10 successes with high scores, 90 failures spread over 0..0.75
+    y = np.array([1] * 10 + [0] * 90)
+    p = np.concatenate([np.linspace(0.7, 0.95, 10), np.linspace(0.0, 0.75, 90)])
+    assert evaluation.choose_threshold(y, p) > 0.5
+
+
+def test_thresholds_per_pair_inside_per_pair_model():
+    data = GraspDataset(make_synthetic_grasps(n=400, pairs=True)).balanced()
+    model, _ = ModelTrainer(cv_folds=3).train_per_pair("logistic_regression", data, data.split())
+    strict = PerPairClassifier({k: ThresholdedPredictor(m, 0.9) for k, m in model.models.items()})
+    assert strict.predict(data.X).sum() <= model.predict(data.X).sum()

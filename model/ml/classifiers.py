@@ -130,6 +130,25 @@ class PerPairClassifier(GraspPredictor):
         return f"PerPairClassifier({sorted(self.models)})"
 
 
+class ThresholdedPredictor(GraspPredictor):
+    """A fitted model that says "success" only when its probability reaches
+    `threshold` instead of 0.5. A higher threshold means fewer predicted
+    successes, but more of them are right."""
+
+    def __init__(self, model: GraspPredictor, threshold: float):
+        if not 0 < threshold < 1:
+            raise ValueError("threshold must be between 0 and 1")
+        self.model = model
+        self.threshold = threshold
+        self.name = model.name
+
+    def predict(self, X) -> np.ndarray:
+        return (self.model.predict_proba(X) >= self.threshold).astype(int)
+
+    def predict_proba(self, X) -> np.ndarray:
+        return self.model.predict_proba(X)
+
+
 class LogisticRegressionGrasp(GraspClassifier):
     name = "logistic_regression"
 

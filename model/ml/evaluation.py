@@ -155,6 +155,18 @@ def classification_metrics(y_true, y_pred) -> ClassificationMetrics:
     )
 
 
+def choose_threshold(y_true, probabilities, candidates=np.arange(0.05, 0.96, 0.05)) -> float:
+    """The probability cut-off with the best F1 score on validation data.
+
+    F1 balances precision and recall at the data's real success rate, so on
+    data where most grasps fail it moves the cut-off above 0.5. Never choose it
+    on the test set: that would make the test score optimistic.
+    """
+    y_true, probabilities = np.asarray(y_true).astype(int), np.asarray(probabilities)
+    scores = [classification_metrics(y_true, probabilities >= t).f1 for t in candidates]
+    return float(candidates[int(np.argmax(scores))])
+
+
 @dataclass
 class GraspConfigData:
     """Hand positions and approach directions around the object, for the
