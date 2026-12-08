@@ -7,6 +7,7 @@ No business logic here: everything shown is computed in the Model.
 
 from __future__ import annotations
 
+import numpy as np
 from matplotlib.figure import Figure
 
 
@@ -52,6 +53,31 @@ def learning_curve_figure(data) -> Figure:
     ax.set(xlabel="Training samples", ylabel="Accuracy",
            title=f"Learning curve: {data.model_name}")
     ax.legend()
+    fig.tight_layout()
+    return fig
+
+
+def grasp_configuration_figure(data, arrow_length: float = 0.04) -> Figure:
+    """3-D plot of hand positions around the object with an arrow for each
+    approach direction, green for successful grasps and red for failures
+    (like Figure 1 of the coursework brief)."""
+    fig = Figure(figsize=(7, 6))
+    ax = fig.add_subplot(projection="3d")
+    for label, colour, name in ((1, "tab:green", "success"), (0, "tab:red", "failure")):
+        rows = data.success == label
+        if not rows.any():
+            continue
+        p, d = data.positions[rows], data.directions[rows]
+        ax.quiver(p[:, 0], p[:, 1], p[:, 2], d[:, 0], d[:, 1], d[:, 2],
+                  length=arrow_length, color=colour, linewidth=0.8,
+                  label=f"{name} ({int(rows.sum())})")
+    ax.scatter([0], [0], [0], color="tab:blue", s=60, marker="s", label="object centre")
+    span = np.abs(data.positions).max() if len(data.positions) else 0.1
+    ax.set(xlim=(-span, span), ylim=(-span, span), zlim=(-span, span),
+           xlabel="x (m)", ylabel="y (m)", zlabel="z (m)")
+    ax.set_box_aspect((1, 1, 1))
+    ax.set_title(f"{data.title}\narrows: approach direction ({data.direction_source})")
+    ax.legend(loc="upper left", fontsize=8)
     fig.tight_layout()
     return fig
 
