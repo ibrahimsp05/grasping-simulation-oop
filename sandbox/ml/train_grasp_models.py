@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 import matplotlib
@@ -25,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repository root
 
 from model.ml import FEATURE_SETS, DatasetError, FileModelStore, GraspDataset, ModelTrainer  # noqa: E402
 from model.ml import evaluation  # noqa: E402
+from model.ml.experiment_tracking import TrainingRun  # noqa: E402
 from model.ml.experiments import compare_feature_sets  # noqa: E402
 from model.ml.synthetic import make_synthetic_grasps  # noqa: E402
 from view.widgets import evaluation_plots as plots  # noqa: E402
@@ -123,6 +125,11 @@ def main() -> None:
     print(evaluation.report_text(best_model, Xt, yt))
     print("Held-out test: " + evaluation.classification_metrics(
         yt, best_model.predict(Xt)).summary())
+    # Keep the settings with the model so it can be reproduced later.
+    run = TrainingRun(best_result.model_name.removeprefix("per_pair:"), args.features,
+                      args.pose, per_pair=best_result.model_name.startswith("per_pair:"),
+                      seed=args.seed, cv_repeats=args.cv_repeats)
+    best_result.run = asdict(run)
     record = FileModelStore(out / "models").save(best_model, best_result, owner=args.owner)
     print(f"Saved model {record.record_id} for user '{record.owner}' in {out / 'models'}")
     print(f"Saved plots to {out.resolve()}")
