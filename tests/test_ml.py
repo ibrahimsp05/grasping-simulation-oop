@@ -20,7 +20,7 @@ from model.ml import (  # noqa: E402
 )
 from model.ml import FileModelStore, ModelAccessError, evaluation  # noqa: E402
 from model.ml.dataset import add_quaternions  # noqa: E402
-from model.ml.experiments import compare_feature_sets  # noqa: E402
+from model.ml.experiments import compare_feature_sets, generalisation_test  # noqa: E402
 from model.ml.synthetic import make_synthetic_grasps  # noqa: E402
 
 
@@ -282,3 +282,18 @@ def test_grasp_configurations_draw_planned_pose():
     frame = pd.read_csv(DATA / "moodle_format_sample.csv")
     data = evaluation.grasp_configurations(frame)
     assert np.allclose(data.positions, frame[["planned_x", "planned_y", "planned_z"]])
+
+
+def test_generalisation_test_holds_out_each_object():
+    frame = make_synthetic_grasps(n=400, pairs=True)
+    table = generalisation_test(frame, "object", model_names=["logistic_regression"], cv_folds=3)
+    assert list(table.held_out) == ["object=cube", "object=cylinder"]
+    assert list(table.trained_on) == ["cylinder", "cube"]
+    assert table.balanced_accuracy_unseen.between(0, 1).all()
+    # nothing from the held-out object is used for training
+    assert (table.n_train + table.n_unseen <= len(frame)).all()
+
+
+def test_generalisation_test_needs_the_column():
+    with pytest.raises(DatasetError, match="object"):
+        generalisation_test(make_synthetic_grasps(n=100), "object")
