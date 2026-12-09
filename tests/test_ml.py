@@ -18,7 +18,7 @@ from model.ml import (  # noqa: E402
     PerPairClassifier,
     create_model,
 )
-from model.ml import FileModelStore, ModelAccessError, evaluation  # noqa: E402
+from model.ml import FileModelStore, ModelAccessError, evaluation, grasp_quality  # noqa: E402
 from model.ml.dataset import add_quaternions  # noqa: E402
 from model.ml.experiments import compare_feature_sets, generalisation_test  # noqa: E402
 from model.ml.synthetic import make_synthetic_grasps  # noqa: E402
@@ -297,3 +297,55 @@ def test_generalisation_test_holds_out_each_object():
 def test_generalisation_test_needs_the_column():
     with pytest.raises(DatasetError, match="object"):
         generalisation_test(make_synthetic_grasps(n=100), "object")
+
+
+# Bonus 2: grasp quality. Contacts on a 4 cm cube centred at the origin,
+# normals pointing into the cube.
+def test_opposite_faces_are_antipodal():
+    margin = grasp_quality.antipodal_margin([-0.02, 0, 0], [1, 0, 0], [0.02, 0, 0], [-1, 0, 0],
+                                            mu=0.5)
+    assert margin == pytest.approx(np.arctan(0.5))
+
+
+def test_offset_contacts_leave_the_friction_cone():
+    # line between contacts tilted 45 degrees, cone half-angle atan(0.5) = 26.6 degrees
+    margin = grasp_quality.antipodal_margin([-0.02, -0.02, 0], [1, 0, 0],
+                                            [0.02, 0.02, 0], [-1, 0, 0], mu=0.5)
+    assert margin < 0
+    # with more friction the same grasp holds
+    assert grasp_quality.antipodal_margin([-0.02, -0.02, 0], [1, 0, 0],
+                                          [0.02, 0.02, 0], [-1, 0, 0], mu=1.5) > 0
+
+
+def test_best_antipodal_margin_without_contacts():
+    assert grasp_quality.best_antipodal_margin([], [], [[0.02, 0, 0]], [[-1, 0, 0]], 1.0) < 0
+
+
+def _three_fingers(radius=0.02):
+    angles = np.radians([90, 210, 330])
+    points = np.stack([radius * np.cos(angles), radius * np.sin(angles), np.zeros(3)], axis=1)
+    return points, -points / radius  # normals point to the centre
+
+
+def test_three_finger_grasp_has_positive_quality():
+    points, normals = _three_fingers()
+    assert grasp_quality.ferrari_canny(points, normals, mu=1.0) > 0
+
+
+def test_more_friction_gives_higher_quality():
+    points, normals = _three_fingers()
+    assert grasp_quality.ferrari_canny(points, normals, mu=1.0) > \
+        grasp_quality.ferrari_canny(points, normals, mu=0.3)
+
+
+def test_fingers_pushing_from_one_side_score_zero():
+    points = np.array([[0.02, 0.0, 0.0], [0.02, 0.01, 0.0], [0.02, 0.0, 0.01]])
+    normals = np.tile([-1.0, 0.0, 0.0], (3, 1))
+    assert grasp_quality.ferrari_canny(points, normals, mu=0.5) == 0.0
+
+
+def test_two_point_contacts_cannot_resist_every_torque():
+    # Why the antipodal check is used for two fingers: two point contacts cannot
+    # stop the object spinning about the line between them.
+    assert grasp_quality.ferrari_canny([[-0.02, 0, 0], [0.02, 0, 0]],
+                                       [[1, 0, 0], [-1, 0, 0]], mu=1.0) == 0.0
