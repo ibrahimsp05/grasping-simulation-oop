@@ -1,8 +1,5 @@
-"""Compare feature sets, and one shared model vs one model per gripper/object.
-
-The brief asks to "test which feature combination leads to best results";
-this runs every combination on the same data and returns one table.
-"""
+"""Experiments: which feature set works best, one model or one per pair, and
+how well a model does on an object or gripper it was not trained on."""
 
 from __future__ import annotations
 
@@ -11,7 +8,8 @@ import pandas as pd
 from .classifier_service import ModelTrainer
 from .classifiers import MODEL_REGISTRY
 from .dataset import DatasetError, GraspDataset
-from .schema import FEATURE_SETS, FeatureSet
+from .evaluation import classification_metrics
+from .schema import FEATURE_SETS, PAIR_COLUMNS, FeatureSet
 
 
 def compare_feature_sets(
@@ -52,4 +50,51 @@ def compare_feature_sets(
             rows.append({**base, "mode": "per_pair", "best_model": top.model_name,
                          "cv_accuracy": top.cv_accuracy_mean, "cv_std": float("nan"),
                          "test_accuracy": top.test_accuracy, "n": len(data)})
+    return pd.DataFrame(rows)
+
+
+def generalisation_test(
+    frame: pd.DataFrame,
+    hold_out: str = "object",
+    model_names: list[str] | None = None,
+    seed: int = 0,
+    cv_folds: int = 5,
+    cv_repeats: int = 1,
+) -> pd.DataFrame:
+    """Train on every object (or gripper) except one, then test on the one left out.
+
+    For comparison, each row also gives the score of a model trained and tested on
+    the left-out group itself (80/20 split), so the drop from unseen data shows.
+    Only the pose is used: the model cannot be told about an object it never saw.
+    """
+    if hold_out not in PAIR_COLUMNS:
+        raise ValueError(f"hold_out must be one of {PAIR_COLUMNS}")
+    if hold_out not in frame.columns:
+        raise DatasetError(f"The data has no '{hold_out}' column")
+    trainer = ModelTrainer(cv_folds=cv_folds, seed=seed, cv_repeats=cv_repeats)
+    names = model_names or list(MODEL_REGISTRY)
+    groups = sorted(frame[hold_out].unique())
+    if len(groups) < 2:
+        raise DatasetError(f"Need at least two values of '{hold_out}' to hold one out")
+
+    rows = []
+    for unseen in groups:
+        train = GraspDataset(frame[frame[hold_out] != unseen]).balanced(seed=seed)
+        test = GraspDataset(frame[frame[hold_out] == unseen])  # natural mix, not balanced
+        model, result = trainer.compare(train, train.split(test_size=0.2, seed=seed), names)[0]
+        model.fit(train.X, train.y)
+        unseen_score = classification_metrics(test.y, model.predict(test.X))
+
+        own = test.balanced(seed=seed)
+        _, own_result = trainer.compare(own, own.split(test_size=0.2, seed=seed), names)[0]
+        rows.append({
+            "held_out": f"{hold_out}={unseen}",
+            "trained_on": ", ".join(g for g in groups if g != unseen),
+            "best_model": result.model_name,
+            "cv_accuracy_seen": result.cv_accuracy_mean,
+            "balanced_accuracy_unseen": unseen_score.balanced_accuracy,
+            "cv_accuracy_if_trained_on_it": own_result.cv_accuracy_mean,
+            "n_train": len(train),
+            "n_unseen": len(test),
+        })
     return pd.DataFrame(rows)
