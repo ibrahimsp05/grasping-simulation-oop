@@ -40,7 +40,9 @@ SUMMARY_FIELDS = ["n_contact_points",                    # finger contact points
                   "normal_opposition",     # |mean finger normal|: 0 = squeezed from opposite sides
                   "total_normal_force", "total_friction_force",
                   "mean_mu",
-                  "friction_utilisation"]  # friction / (mu * normal force); near 1 = about to slip
+                  "friction_utilisation",  # friction / (mu * normal force); near 1 = about to slip
+                  "n_palm_contact_points",  # contacts on links that are not fingers (palm/base)
+                  "palm_normal_force"]      # summed over those contacts (N)
 
 CONTACT_FEATURES = ([f"f{i}_{field}" for i in range(MAX_FINGERS) for field in FINGER_FIELDS]
                     + SUMMARY_FIELDS)
@@ -118,6 +120,10 @@ class ContactSummary:
             capacity = summary["mean_mu"] * summary["total_normal_force"]
             if capacity > 1e-9:
                 summary["friction_utilisation"] = summary["total_friction_force"] / capacity
+        palm_points = [c for c in self.points if c.finger is None]
+        summary["n_palm_contact_points"] = len(palm_points)
+        summary["palm_normal_force"] = sum(c.normal_force for c in palm_points)
         row.update({k: float(v) for k, v in summary.items()})
-        row["n_contact_points"] = int(summary["n_contact_points"])
+        for k in ("n_contact_points", "n_palm_contact_points"):
+            row[k] = int(summary[k])
         return row

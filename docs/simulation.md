@@ -52,7 +52,8 @@ pose), every row also records what each finger is touching, from
 * The normal is the object's **outward surface normal** at the contact
   (PyBullet's `contactNormalOnB`, with the object as body B).
 * `mu` is the friction coefficient Bullet uses for the contact: gripper link
-  friction x object friction (1.0 x 1.0 for the current settings).
+  friction x object friction. With the current settings that is 1.5 x 1.0 =
+  1.5 for the Robotiq (`finger_friction = 1.5`) and 1.0 x 1.0 = 1.0 for the SDH.
 * Forces are in newtons. Friction force = size of the two sideways friction
   components together.
 
@@ -75,6 +76,18 @@ tells "no contact" apart from a real zero.
 | `total_normal_force`, `total_friction_force` | sums over finger contacts (N) |
 | `mean_mu` | mean friction coefficient |
 | `friction_utilisation` | total friction / (mean_mu x total normal force); near 1 = about to slip |
+| `n_palm_contact_points`, `palm_normal_force` | contacts on links that are not fingers (palm/base), and their summed normal force (N) |
+
+**One averaged contact per finger.** PyBullet can report several contact
+points per finger (`contacts_*` gives how many). The `f{i}_*` columns are NOT
+one row per point: position and normal are averaged over the finger's points,
+and forces are summed. The summary columns (`n_contact_points`,
+`contact_c*`, `contact_spread`, `normal_opposition`, totals) count finger
+contacts only; palm/base contacts are kept apart in `n_palm_contact_points`
+and `palm_normal_force`. Analysis that used every raw contact point
+(including the palm) can therefore give slightly different numbers when it
+switches to these columns; `n_contact_points + n_palm_contact_points` is the
+total number of raw points.
 
 These are **measured** values, only known after the hand has closed, so they
 are not part of the default classifier input (`training_frame()` still uses

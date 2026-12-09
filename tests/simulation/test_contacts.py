@@ -37,6 +37,7 @@ def test_summary_has_fixed_columns_and_zero_padding():
     assert list(row) == CONTACT_FEATURES
     assert all(row[f"f2_{k}"] == 0.0 for k in ("px", "nx", "normal_force", "mu"))
     assert row["n_contact_points"] == 2
+    assert row["n_palm_contact_points"] == 1 and row["palm_normal_force"] == pytest.approx(10.0)
     assert row["contact_spread"] == pytest.approx(0.06)
     assert row["normal_opposition"] == pytest.approx(0.0)    # squeezed from opposite sides
     assert row["total_normal_force"] == pytest.approx(20.0)
