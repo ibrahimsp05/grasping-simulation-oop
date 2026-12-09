@@ -20,6 +20,7 @@ from model.ml import (  # noqa: E402
 )
 from model.ml import FileModelStore, ModelAccessError, evaluation, grasp_quality  # noqa: E402
 from model.ml.dataset import add_quaternions  # noqa: E402
+from model.ml.experiment_tracking import TrainingRun, compare_records, reproduce, run_training  # noqa: E402,E501
 from model.ml.experiments import compare_feature_sets, generalisation_test  # noqa: E402
 from model.ml.synthetic import make_synthetic_grasps  # noqa: E402
 
@@ -349,3 +350,39 @@ def test_two_point_contacts_cannot_resist_every_torque():
     # stop the object spinning about the line between them.
     assert grasp_quality.ferrari_canny([[-0.02, 0, 0], [0.02, 0, 0]],
                                        [[1, 0, 0], [-1, 0, 0]], mu=1.0) == 0.0
+
+
+def test_saved_model_can_be_reproduced(tmp_path):
+    frame = pd.read_csv(DATA / "moodle_format_sample.csv")
+    run = TrainingRun("knn", per_pair=True, cv_folds=3, seed=4)
+    model, result = run_training(frame, run)
+    store = FileModelStore(tmp_path)
+    record = store.save(model, result, owner="alice")
+
+    again = reproduce(store.list_for("alice")[0], frame)
+    assert again.same_data and again.same_scores
+    assert (again.model.predict(frame) == store.load(record.record_id, "alice").predict(frame)).all()
+
+
+def test_reproduce_on_other_data_reports_the_difference(tmp_path):
+    frame = pd.read_csv(DATA / "moodle_format_sample.csv")
+    store = FileModelStore(tmp_path)
+    store.save(*run_training(frame, TrainingRun("logistic_regression", cv_folds=3)), owner="bob")
+    again = reproduce(store.list_for("bob")[0], frame.iloc[4:])
+    assert not again.same_data
+
+
+def test_model_without_settings_cannot_be_reproduced(tmp_path):
+    store = FileModelStore(tmp_path)
+    store.save(*_trained(), owner="carol")  # trained directly, no TrainingRun
+    with pytest.raises(DatasetError, match="settings"):
+        reproduce(store.list_for("carol")[0], make_synthetic_grasps(n=120))
+
+
+def test_compare_records_table(tmp_path):
+    frame = pd.read_csv(DATA / "moodle_format_sample.csv")
+    store = FileModelStore(tmp_path)
+    for name in ("knn", "random_forest"):
+        store.save(*run_training(frame, TrainingRun(name, cv_folds=3)), owner="dan")
+    table = compare_records(store.list_for("dan"))
+    assert set(table.model) == {"knn", "random_forest"} and (table.cv == "3x1").all()

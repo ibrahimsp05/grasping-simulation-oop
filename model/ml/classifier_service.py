@@ -34,6 +34,7 @@ class TrainingResult:
     cv_repeats: int = 1
     owner: str = ""  # set by the ModelStore when saved for a user
     trained_at: str = field(default_factory=_now)
+    run: dict = field(default_factory=dict)  # TrainingRun settings, to reproduce it
 
 
 @dataclass
@@ -51,6 +52,7 @@ class PerPairResult:
     feature_set: str
     owner: str = ""  # set by the ModelStore when saved for a user
     trained_at: str = field(default_factory=_now)
+    run: dict = field(default_factory=dict)  # TrainingRun settings, to reproduce it
 
 
 class ModelTrainer:
