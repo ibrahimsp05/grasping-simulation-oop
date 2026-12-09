@@ -19,6 +19,7 @@ import pybullet as p
 
 from ..config import ASSETS_DIR
 from ..environment import SimulationEnvironment, quiet_native_output
+from ..contacts import ContactPoint, ContactSummary
 from ..exceptions import SimulationError
 from ..geometry import Pose, orientation_for_approach
 from ..objects.base_object import BaseObject
@@ -160,6 +161,20 @@ class BaseGripper(ABC):
                 if c[3] in links:  # c[3] = link index on the gripper
                     counts[finger] += 1
         return counts
+
+    def contact_summary(self, obj: BaseObject) -> ContactSummary:
+        """Every contact point with `obj`: position and normal in the object
+        frame, normal and friction force, and the friction coefficient."""
+        cid = self._require_env().client_id
+        object_pose = obj.get_pose()
+        finger_of = {link: f for f, links in self.finger_links.items() for link in links}
+        points = []
+        for c in self._contacts(obj):
+            # Bullet combines the two bodies' friction by multiplying them
+            mu = (p.getDynamicsInfo(self.body_id, c[3], physicsClientId=cid)[1]
+                  * p.getDynamicsInfo(obj.body_id, c[4], physicsClientId=cid)[1])
+            points.append(ContactPoint.from_pybullet(c, object_pose, finger_of.get(c[3]), mu))
+        return ContactSummary(points, list(self.finger_links))
 
     def is_touching(self, obj: BaseObject) -> bool:
         return len(self._contacts(obj)) > 0

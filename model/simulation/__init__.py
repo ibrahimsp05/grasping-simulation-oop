@@ -9,6 +9,7 @@ Typical use:
 """
 
 from .config import SimulationConfig
+from .contacts import CONTACT_FEATURES, ContactPoint, ContactSummary
 from .data_collector import CollectionProgress, GraspDataCollector
 from .dataset import SEED_COLUMN, GraspDataset
 from .environment import SimulationEnvironment

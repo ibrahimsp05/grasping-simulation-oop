@@ -63,6 +63,7 @@ class GraspExecutor:
             # 6. measured pose and contacts, before lifting
             relative_pose = gripper.get_pose().relative_to(obj.get_pose())
             contacts = gripper.contact_counts(obj)
+            contact_features = gripper.contact_summary(obj).to_columns()
 
             # 7. lift straight up, then hold; track where the object sits in the hand
             lift_pose = Pose.from_arrays(
@@ -81,6 +82,7 @@ class GraspExecutor:
                        and slip < self.slip_tolerance)
             return GraspResult(gripper=gripper.name, object=obj.name, candidate=candidate,
                                relative_pose=relative_pose, contacts=contacts,
+                               contact_features=contact_features,
                                success=bool(success), object_rise=float(rise), slip=slip)
         finally:
             # always clean up, even if something failed, ready for the next grasp

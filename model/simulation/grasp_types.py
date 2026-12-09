@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .geometry import Pose
 
@@ -50,6 +50,8 @@ class GraspResult:
     success: bool
     object_rise: float           # m the object went up by the end of the hold
     slip: float                  # m the object moved inside the hand during the hold
+    # contact positions, normals, forces and friction after closing (contacts.CONTACT_FEATURES)
+    contact_features: dict[str, float] = field(default_factory=dict)
 
     @property
     def label(self) -> int:
@@ -63,6 +65,7 @@ class GraspResult:
             row[f"contacts_{finger}"] = count
         row["contacts_total"] = sum(self.contacts.values())
         row["fingers_in_contact"] = sum(1 for c in self.contacts.values() if c > 0)
+        row.update(self.contact_features)
         row.update({"gripper": self.gripper, "object": self.object,
                     "object_rise": self.object_rise, "slip": self.slip,
                     LABEL_COLUMN: self.label})

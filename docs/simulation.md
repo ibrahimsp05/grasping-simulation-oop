@@ -40,6 +40,49 @@ different inputs at test time. `training_frame()` therefore defaults to
 columns with the same `planned_*` names, and `evaluate_predictor` (and
 `scripts/evaluate_predictor.py`) train and predict on them.
 
+## Contact columns (position, normal, friction)
+
+After the fingers close, before lifting (the same moment as the measured
+pose), every row also records what each finger is touching, from
+`p.getContactPoints(gripper, object)`. The code is in `contacts.py`
+(`ContactPoint`, `ContactSummary`) and the column names are in
+`CONTACT_FEATURES`.
+
+* Positions and normals are in the **object frame**, like the pose columns.
+* The normal is the object's **outward surface normal** at the contact
+  (PyBullet's `contactNormalOnB`, with the object as body B).
+* `mu` is the friction coefficient Bullet uses for the contact: gripper link
+  friction x object friction (1.0 x 1.0 for the current settings).
+* Forces are in newtons. Friction force = size of the two sideways friction
+  components together.
+
+Finger slots `f0_`, `f1_`, `f2_` follow the hand's `finger_links` order
+(Robotiq: left, right; SDH: finger_1, finger_2, thumb). The Robotiq has no
+third finger, so its `f2_*` columns are always 0, and both hands give the
+same columns. A finger that touches nothing also has all zeros; `contacts_*`
+tells "no contact" apart from a real zero.
+
+| Column | Meaning |
+|---|---|
+| `f{i}_px f{i}_py f{i}_pz` | mean contact position of finger i (m) |
+| `f{i}_nx f{i}_ny f{i}_nz` | mean contact normal of finger i (unit vector) |
+| `f{i}_normal_force`, `f{i}_friction_force` | summed over finger i's contact points (N) |
+| `f{i}_mu` | friction coefficient at finger i |
+| `n_contact_points` | finger contact points (palm contacts not counted) |
+| `contact_cx contact_cy contact_cz` | mean of the fingers' contact positions |
+| `contact_spread` | largest distance between two fingers' contacts (m) |
+| `normal_opposition` | length of the mean finger normal: 0 = squeezed from opposite sides, 1 = pushed from one side |
+| `total_normal_force`, `total_friction_force` | sums over finger contacts (N) |
+| `mean_mu` | mean friction coefficient |
+| `friction_utilisation` | total friction / (mean_mu x total normal force); near 1 = about to slip |
+
+These are **measured** values, only known after the hand has closed, so they
+are not part of the default classifier input (`training_frame()` still uses
+the planned pose). Use them for analysis or as extra features, e.g.
+`dataset.training_frame(POSE_FEATURES_6D + CONTACT_FEATURES)`. At that moment
+the SDH fingers are often only just touching, so some rows have contact
+points with zero force.
+
 ## Seeds: training data vs. test phase
 
 Every generated row records the sampler seed that produced it in a `seed`
@@ -77,6 +120,7 @@ for the bundled dataset.
 | `grippers/` | `BaseGripper` (load, constraint, move, contacts) → `Robotiq2F85Gripper`, `SchunkSDHGripper` (finger control only) |
 | `sampler.py` | `BaseSampler` → `SphereSampler`: random approach directions + noise |
 | `grasp_types.py` | `GraspCandidate`, `GraspResult` and the CSV row layout |
+| `contacts.py` | `ContactPoint`, `ContactSummary`: contact position/normal/force/friction columns |
 | `grasp_executor.py` | one grasp: approach, close, lift, hold, label |
 | `data_collector.py` | loop of grasps until balanced |
 | `dataset.py` | `GraspDataset`: DataFrame views, balancing, seeds, CSV |
@@ -91,7 +135,7 @@ for the bundled dataset.
 | Open fingers, go to approach pose, advance, close, lift, hold | `grasp_executor.py` |
 | Success = held for more than 3 s after lifting, no slip/drop | `GraspExecutor.execute` (`hold_seconds = 3.5`, rise and slip checks) |
 | Gripper pose relative to the object, measured before lifting | `GraspResult.relative_pose` |
-| 6-D (x, y, z, roll, pitch, yaw) or 7-D (quaternion) features, planned (`planned_*`) and measured, plus contacts per finger | `grasp_types.py`, `GraspResult.to_row` |
+| 6-D (x, y, z, roll, pitch, yaw) or 7-D (quaternion) features, planned (`planned_*`) and measured, plus contacts per finger (count, position, normal, forces, friction) | `grasp_types.py`, `GraspResult.to_row` |
 | DataFrame with features first and the label last, balanced, ≥120–140 rows | `dataset.py` (`GraspDataset.training_frame`, `.balanced`) |
 | Test phase: new grasps from the same sampler, predict, execute, report accuracy (≥10) | `SimulationService.evaluate_predictor` |
 | Errors handled cleanly, layers loosely coupled | `exceptions.py` (`SimulationError` hierarchy), `SimulationService` facade |
@@ -170,6 +214,7 @@ classDiagram
         +open() / close()
         +move_to(pose, seconds)
         +contact_counts(obj) dict
+        +contact_summary(obj) ContactSummary
         #_drive_fingers(closed)*
         #_on_step()
     }
@@ -257,4 +302,5 @@ classDiagram
   collection is balanced by over-sampling.
 * Euler angles wrap at ±π; the 7-D quaternion features avoid this.
 * Bonus ideas already supported by the data: contact points per finger
-  (`contacts_*`, `fingers_in_contact`) and success rate vs dataset size.
+  (`contacts_*`, `fingers_in_contact`, and the contact position/normal/friction
+  columns) and success rate vs dataset size.
