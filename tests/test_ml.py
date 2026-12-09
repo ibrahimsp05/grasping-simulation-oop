@@ -415,3 +415,28 @@ def test_thresholds_per_pair_inside_per_pair_model():
     model, _ = ModelTrainer(cv_folds=3).train_per_pair("logistic_regression", data, data.split())
     strict = PerPairClassifier({k: ThresholdedPredictor(m, 0.9) for k, m in model.models.items()})
     assert strict.predict(data.X).sum() <= model.predict(data.X).sum()
+
+
+def _contact_row(fingers):
+    """A row in the simulation's column layout; fingers = [(position, outward normal), ...]."""
+    row = {f"f{i}_{k}": 0.0 for i in range(3) for k in
+           ("px", "py", "pz", "nx", "ny", "nz", "mu")}
+    for i, (position, normal) in enumerate(fingers):
+        row.update(dict(zip([f"f{i}_px", f"f{i}_py", f"f{i}_pz"], position)))
+        row.update(dict(zip([f"f{i}_nx", f"f{i}_ny", f"f{i}_nz"], normal)))
+        row[f"f{i}_mu"] = 1.0
+    return row
+
+
+def test_score_from_columns_two_finger_pinch():
+    row = _contact_row([([-0.02, 0, 0], [-1, 0, 0]), ([0.02, 0, 0], [1, 0, 0])])
+    assert grasp_quality.score_from_columns(row, two_finger=True) == pytest.approx(np.arctan(1.0))
+    one_finger = _contact_row([([-0.02, 0, 0], [-1, 0, 0])])
+    assert grasp_quality.score_from_columns(one_finger, two_finger=True) < 0
+
+
+def test_score_from_columns_three_fingers():
+    points, inward = _three_fingers()
+    row = _contact_row([(p, -n) for p, n in zip(points, inward)])
+    assert grasp_quality.score_from_columns(row, two_finger=False) > 0
+    assert grasp_quality.score_from_columns(_contact_row([]), two_finger=False) == 0.0

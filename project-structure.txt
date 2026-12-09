@@ -19,9 +19,17 @@ grasp_planner/
 │   │   │   ├── base_sampler.py  # ABC: sample(n, obj) -> list of poses
 │   │   │   └── sphere_sampler.py# radii of a sphere + Gaussian noise
 │   │   └── grasp_executor.py    # open, approach pose, advance, close, lift, hold, label
-│   ├── ml/
-│   │   ├── dataset.py           # build DataFrame, balance classes, train/test split
-│   │   └── classifier_service.py# train, cross-validate, save/load with joblib
+│   ├── ml/                      # grasp success classifier (no PyQt, no plotting)
+│   │   ├── schema.py            # column names, FeatureSet (which columns a model uses)
+│   │   ├── dataset.py           # GraspDataset: validate, balance per pair, split
+│   │   ├── classifiers.py       # GraspPredictor ABC, 5 classifiers, per-pair model, registry
+│   │   ├── classifier_service.py# ModelTrainer: grid search with cross-validation
+│   │   ├── model_store.py       # ModelStore ABC + FileModelStore (models owned by users)
+│   │   ├── evaluation.py        # metrics and plot data (ROC, calibration, ...)
+│   │   ├── experiments.py       # feature-set comparison, generalisation test (bonus 1)
+│   │   ├── grasp_quality.py     # antipodal check, Ferrari-Canny (bonus 2)
+│   │   ├── experiment_tracking.py# TrainingRun, reproduce a saved model (bonus 3)
+│   │   └── synthetic.py         # fake data, for tests only
 │   ├── persistence/
 │   │   ├── database.py          # SQLite connection + schema
 │   │   └── repositories.py      # UserRepo, GraspRepo, ModelRepo, ReportRepo, LogRepo

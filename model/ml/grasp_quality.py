@@ -82,3 +82,28 @@ def ferrari_canny(points, normals, mu: float, centre=(0, 0, 0), cone_edges: int 
     # Each hull face is: normal . w + offset <= 0 for points inside, so the
     # distance from zero to a face is -offset (negative when zero is outside).
     return max(0.0, float(np.min(-hull.equations[:, -1])))
+
+
+def score_from_columns(row, two_finger: bool) -> float:
+    """Score one grasp from the simulation's contact columns.
+
+    Each finger slot f0_, f1_, f2_ holds one averaged contact: position
+    (f{i}_px..pz), the object's OUTWARD normal (f{i}_nx..nz, flipped here to
+    point into the object) and the friction coefficient f{i}_mu. A finger that
+    touches nothing has a zero normal and is left out. Palm contacts are not
+    in these columns.
+    """
+    points, normals, mus = [], [], []
+    for i in range(3):
+        normal = np.array([row[f"f{i}_nx"], row[f"f{i}_ny"], row[f"f{i}_nz"]], dtype=float)
+        if np.linalg.norm(normal) > 1e-9:
+            points.append([row[f"f{i}_px"], row[f"f{i}_py"], row[f"f{i}_pz"]])
+            normals.append(-normal)
+            mus.append(row[f"f{i}_mu"])
+    if two_finger:
+        if len(points) < 2:
+            return -np.pi / 2
+        return antipodal_margin(points[0], normals[0], points[1], normals[1], float(np.mean(mus)))
+    if not points:
+        return 0.0
+    return ferrari_canny(points, normals, float(np.mean(mus)))
