@@ -5,6 +5,7 @@ Run from the repository root:
     python3 sandbox/ml/train_grasp_models.py --csv data.csv --features pose_6d+pair
     python3 sandbox/ml/train_grasp_models.py --csv data.csv --per-pair
     python3 sandbox/ml/train_grasp_models.py --csv data.csv --compare-features
+    python3 sandbox/ml/train_grasp_models.py --csv data.csv --generalisation
     python3 sandbox/ml/train_grasp_models.py --synthetic   # fake data, pipeline test only
 
 Stand-in for the GUI's Train page until the controller and view are ready.
@@ -25,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repository root
 
 from model.ml import FEATURE_SETS, DatasetError, FileModelStore, GraspDataset, ModelTrainer  # noqa: E402
 from model.ml import evaluation  # noqa: E402
-from model.ml.experiments import compare_feature_sets  # noqa: E402
+from model.ml.experiments import compare_feature_sets, generalisation_test  # noqa: E402
 from model.ml.synthetic import make_synthetic_grasps  # noqa: E402
 from view.widgets import evaluation_plots as plots  # noqa: E402
 
@@ -52,6 +53,8 @@ def main() -> None:
                         help="also train one model per gripper/object pair")
     parser.add_argument("--compare-features", action="store_true",
                         help="only print a table comparing every feature set")
+    parser.add_argument("--generalisation", action="store_true",
+                        help="only print the leave-one-object/gripper-out table")
     parser.add_argument("--out", default="storage/ml_output",
                         help="folder for plots and models (storage/ is git-ignored)")
     parser.add_argument("--seed", type=int, default=0)
@@ -67,6 +70,18 @@ def main() -> None:
         table = compare_feature_sets(frame, seed=args.seed, cv_repeats=args.cv_repeats,
                                      poses=poses)
         with pd.option_context("display.width", 160, "display.max_columns", 20,
+                               "display.float_format", "{:.3f}".format):
+            print(table.to_string(index=False))
+        return
+
+    if args.generalisation:
+        try:
+            table = pd.concat([generalisation_test(frame, column, seed=args.seed,
+                                                   cv_repeats=args.cv_repeats)
+                               for column in ("object", "gripper")])
+        except DatasetError as exc:
+            parser.error(str(exc))
+        with pd.option_context("display.width", 200, "display.max_columns", 20,
                                "display.float_format", "{:.3f}".format):
             print(table.to_string(index=False))
         return
