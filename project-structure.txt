@@ -15,9 +15,7 @@ grasp_planner/
 │   │   │   ├── base_object.py   # ABC: load(), get_pose(), height()
 │   │   │   ├── cube.py
 │   │   │   └── cylinder.py
-│   │   ├── samplers/
-│   │   │   ├── base_sampler.py  # ABC: sample(n, obj) -> list of poses
-│   │   │   └── sphere_sampler.py# radii of a sphere + Gaussian noise
+│   │   ├── sampler.py           # BaseSampler ABC + SphereSampler (sphere radii + Gaussian noise)
 │   │   └── grasp_executor.py    # open, approach pose, advance, close, lift, hold, label
 │   ├── ml/                      # grasp success classifier (no PyQt, no plotting)
 │   │   ├── schema.py            # column names, FeatureSet (which columns a model uses)
