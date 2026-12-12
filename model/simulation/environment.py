@@ -16,7 +16,7 @@ import pybullet as p
 import pybullet_data
 
 from .config import SimulationConfig
-from .exceptions import SimulationError
+from .exceptions import SimulationCancelled, SimulationError
 
 
 @contextlib.contextmanager
@@ -80,7 +80,10 @@ class SimulationEnvironment:
 
     def disconnect(self) -> None:
         if self.is_connected:
-            p.disconnect(physicsClientId=self._client_id)
+            try:
+                p.disconnect(physicsClientId=self._client_id)
+            except p.error:
+                pass
         self._client_id = None
         self._step_hooks.clear()
 
@@ -111,9 +114,16 @@ class SimulationEnvironment:
     def step(self, n: int = 1) -> None:
         """Advance the physics n steps (in the GUI, at real-time speed)."""
         for _ in range(n):
+            if self.gui and not self.is_connected:
+                raise SimulationCancelled("PyBullet 3D viewer window was closed")
             for hook in self._step_hooks:
                 hook()
-            p.stepSimulation(physicsClientId=self.client_id)
+            try:
+                p.stepSimulation(physicsClientId=self.client_id)
+            except p.error as exc:
+                if self.gui and not self.is_connected:
+                    raise SimulationCancelled("PyBullet 3D viewer window was closed") from exc
+                raise SimulationError(f"PyBullet step failed: {exc}") from exc
             if self.gui:
                 time.sleep(self.config.timestep)
 
