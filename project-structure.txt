@@ -1,12 +1,13 @@
-grasping-simulation-oop-git/
+grasping-simulation-oop/
 ├── main.py                              # Entry point: builds Model, View, Controller and starts QApplication
 ├── config.py                            # App constants, dataset/storage paths, auth validation rules
 ├── requirements.txt                     # Python dependencies (PyQt6, pybullet, scikit-learn, pandas, matplotlib, ...)
 ├── README.md                            # Setup, GUI launch, data collection, and test instructions
+├── LICENSE
 │
 ├── model/                               # Model layer (NO PyQt or matplotlib imports)
 │   ├── entities.py                      # Dataclasses: User, GraspSummary, LogEntry
-│   ├── exceptions.py                    # AppError, AuthError, PermissionDeniedError, ValidationError, DatabaseError
+│   ├── exceptions.py                    # AppError, AuthError, PermissionDeniedError, ValidationError, DatabaseError, InsufficientDataError
 │   ├── auth_service.py                  # PBKDF2-SHA256 password hashing, login, admin bootstrap, RBAC
 │   ├── grasp_service.py                 # Dataset discovery, loading, per-user ownership, filtering, CSV import/export
 │   ├── report_service.py                # Summary report generation, per-user persistence, activity logs, .txt export
@@ -36,7 +37,7 @@ grasping-simulation-oop-git/
 │   └── ml/                              # Grasp success classification (no PyQt, no plotting)
 │       ├── schema.py                    # Column names and FeatureSet definitions
 │       ├── dataset.py                   # GraspDataset: validate, balance per pair, stratified split, fingerprint
-│       ├── classifiers.py               # GraspPredictor ABC, 5 classifiers, PerPairClassifier, registry
+│       ├── classifiers.py               # GraspPredictor ABC, 5 classifiers (LogReg/SVM/RF/KNN/MLP), PerPairClassifier, ThresholdedPredictor, registry
 │       ├── classifier_service.py        # ModelTrainer: grid search with stratified cross-validation
 │       ├── model_store.py               # ModelStore ABC + FileModelStore (per-user joblib models + JSON index)
 │       ├── evaluation.py                # Metrics and plot data (confusion, ROC, PR, calibration, learning curve)
@@ -75,10 +76,33 @@ grasping-simulation-oop-git/
 │   ├── report_controller.py             # Summary reports and activity log coordination
 │   └── workers.py                       # QThread FunctionWorker and WorkerManager
 │
-├── assets/urdf/                         # Gripper URDF and mesh assets
-├── data/                                # Default 560-row balanced dataset (grasps_all_pairs_140.csv)
-├── scripts/                             # CLI scripts for dataset collection and offline evaluation
+├── assets/urdf/grippers/                # Gripper URDF and mesh assets
+│   ├── robotiq_2f_85/                   # Robotiq 2F-85 two-finger gripper (robotiq.urdf + meshes)
+│   └── threeFingers/                    # Schunk SDH three-finger gripper (sdh.urdf + meshes)
+│
+├── data/
+│   ├── grasps_all_pairs_140.csv         # Default 560-row balanced dataset (140 per gripper/object pair)
+│   └── evaluation_seed12345.csv         # Held-out test grasps: planned pose, predicted vs actual outcome
+│
+├── scripts/                             # CLI tools (run from repo root, no GUI needed)
+│   ├── collect_dataset.py               # Collect grasps for one or all gripper/object pairs
+│   ├── demo_grasp.py                    # Replay successful/failed grasps in the PyBullet GUI
+│   ├── evaluate_predictor.py            # Train, sample new grasps, predict, execute, report accuracy
+│   └── plot_grasps.py                   # Plot approach vectors coloured by outcome
+│
+├── tests/                               # pytest suite
+│   ├── test_gui_services.py             # Auth, grasp, report services and persistence
+│   ├── test_ml.py                       # Dataset, classifiers, training, model store, evaluation
+│   ├── data/                            # Small real simulation CSV samples used by the ML tests
+│   └── simulation/                      # conftest + component, contact, execution, geometry tests
+│
+├── docs/
+│   ├── simulation.md                    # Simulation design and usage
+│   ├── ml.md                            # How the GUI trains, saves, tests and plots models
+│   └── grasps_all_pairs.png             # Grasp approach plot for all pairs
+│
 ├── storage/                             # Runtime CSV storage (users, grasps, reports, activity_log) & saved models (gitignored)
-├── tests/                               # pytest suite (test_gui_services.py, test_ml.py, simulation/)
-├── docs/                                # Documentation (simulation.md, ml.md)
+│
 └── sandbox/                             # Scratch scripts for experimentation
+    ├── pybullet/                        # Exploration scripts 01-07 + common.py + sandbox_grasps.csv
+    └── ml/train_grasp_models.py         # Standalone classifier comparison and plots
