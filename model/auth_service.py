@@ -43,7 +43,7 @@ class AuthService:
         self._users = users
         self._logs = logs
 
-    # ------------------------------------------------------------ validation
+    # validation
     @staticmethod
     def _validate_username(username: str) -> str:
         clean = (username or "").strip()
@@ -64,7 +64,7 @@ class AuthService:
         if actor is None or not actor.is_admin:
             raise PermissionDeniedError("Administrator privileges are required for this action.")
 
-    # ------------------------------------------------------------ bootstrap & auth
+    # bootstrap & auth
     def needs_admin_setup(self) -> bool:
         return not self._users.has_any_admin()
 
@@ -132,7 +132,7 @@ class AuthService:
         if user is not None:
             self._logs.log(user.username, "logout", "Logged out.")
 
-    # ------------------------------------------------------------ admin user management
+    # admin user management
     def list_users(self, actor: User) -> list[User]:
         self.require_admin(actor)
         return self._users.list_all()

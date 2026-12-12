@@ -17,7 +17,7 @@ from model.entities import GraspSummary
 
 
 class _StatCard(QFrame):
-    def __init__(self, title: str, value: str = "—", parent: QWidget | None = None) -> None:
+    def __init__(self, title: str, value: str = "-", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("statCard")
         layout = QVBoxLayout(self)
@@ -107,7 +107,7 @@ class DashboardPage(QWidget):
     ) -> None:
         self._greeting.setText(f"Welcome back, {username}")
         self._card_total.set_value(str(summary.total))
-        self._card_rate.set_value(f"{summary.success_rate:.1%}" if summary.total else "—")
+        self._card_rate.set_value(f"{summary.success_rate:.1%}" if summary.total else "-")
         self._card_models.set_value(str(model_count))
         self._card_pairs.set_value(f"{len(summary.grippers)} × {len(summary.objects)}")
         self._recent_label.setText(f"Latest activity: {last_activity}" if last_activity else "")

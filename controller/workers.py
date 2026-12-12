@@ -27,7 +27,7 @@ class FunctionWorker(QObject):
                 result = self._fn(*self._args, progress_cb=self.emit_progress, **self._kwargs)
             else:
                 result = self._fn(*self._args, **self._kwargs)
-        except Exception as exc:  # noqa: BLE001 — forwarded to UI slot
+        except Exception as exc:
             self.error.emit(exc)
         else:
             self.finished.emit(result)

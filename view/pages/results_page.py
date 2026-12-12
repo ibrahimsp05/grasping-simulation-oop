@@ -238,7 +238,7 @@ class ResultsPage(QWidget):
         display = frame.copy()
         for col in pct_cols:
             if col in display.columns:
-                display[col] = display[col].map(lambda v: "—" if pd.isna(v) else f"{float(v):.1%}")
+                display[col] = display[col].map(lambda v: "-" if pd.isna(v) else f"{float(v):.1%}")
         display = display.rename(columns=header_map)
         self._populate_table(self._gen_table, display)
 
@@ -262,7 +262,7 @@ class ResultsPage(QWidget):
         for r_idx, (_, row) in enumerate(frame.iterrows()):
             for c_idx, val in enumerate(row):
                 if pd.isna(val):
-                    text = "—"
+                    text = "-"
                 elif isinstance(val, (float, np.floating)):
                     text = f"{val:.4f}"
                 else:

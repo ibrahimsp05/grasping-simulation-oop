@@ -49,7 +49,7 @@ class ReportsPage(QWidget):
         self._del_btn.setToolTip("Permanently delete the selected saved report")
         self._del_btn.setEnabled(False)
         self._del_btn.clicked.connect(self._on_delete)
-        export_btn = QPushButton("Export Report (.txt)…")
+        export_btn = QPushButton("Export Report (.txt)...")
         export_btn.setAccessibleName("Export report to text file")
         export_btn.setToolTip("Save the currently displayed report to a plain-text file")
         export_btn.clicked.connect(self._on_export)

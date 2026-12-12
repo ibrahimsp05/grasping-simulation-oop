@@ -3,9 +3,9 @@
 No PyQt imports live here. All data is persisted as CSV files inside the
 configured storage directory (default ``storage/``):
 
-- ``users.csv``        — user accounts and salted password hashes
-- ``grasps.csv``       — user-collected / imported grasp records
-- ``activity_log.csv`` — audit trail of user actions
+- ``users.csv``        - user accounts and salted password hashes
+- ``grasps.csv``       - user-collected / imported grasp records
+- ``activity_log.csv`` - audit trail of user actions
 """
 
 from __future__ import annotations

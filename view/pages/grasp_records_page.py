@@ -34,23 +34,23 @@ class _DataFrameTableModel(QAbstractTableModel):
         self._frame = frame
         self.endResetModel()
 
-    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:  # noqa: N802
+    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
         return 0 if parent.isValid() else len(self._frame)
 
-    def columnCount(self, parent: QModelIndex = QModelIndex()) -> int:  # noqa: N802
+    def columnCount(self, parent: QModelIndex = QModelIndex()) -> int:
         return 0 if parent.isValid() else len(self._frame.columns)
 
-    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):  # noqa: N802
+    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
         if not index.isValid() or role != Qt.ItemDataRole.DisplayRole:
             return None
         val = self._frame.iat[index.row(), index.column()]
         if pd.isna(val):
-            return "—"
+            return "-"
         if isinstance(val, (float, np.floating)):
             return f"{val:.4f}"
         return str(val)
 
-    def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole):  # noqa: N802
+    def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole):
         if role != Qt.ItemDataRole.DisplayRole:
             return None
         if orientation == Qt.Orientation.Horizontal:
@@ -82,11 +82,11 @@ class GraspRecordsPage(QWidget):
         top.addWidget(title)
         top.addStretch(1)
 
-        import_btn = QPushButton("Import CSV…")
+        import_btn = QPushButton("Import CSV...")
         import_btn.setAccessibleName("Import grasp records CSV")
         import_btn.setToolTip("Append grasp rows from an external CSV file into your stored grasps")
         import_btn.clicked.connect(self._on_import)
-        export_btn = QPushButton("Export Filtered CSV…")
+        export_btn = QPushButton("Export Filtered CSV...")
         export_btn.setAccessibleName("Export filtered grasp records")
         export_btn.setToolTip("Save the currently filtered rows to a CSV file")
         export_btn.clicked.connect(self._on_export)

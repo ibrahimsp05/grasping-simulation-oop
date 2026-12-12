@@ -136,7 +136,7 @@ class TrainPage(QWidget):
 
         self._train_output = QTextEdit()
         self._train_output.setReadOnly(True)
-        self._train_output.setPlaceholderText("Training metrics will appear here…")
+        self._train_output.setPlaceholderText("Training metrics will appear here...")
         t_layout.addWidget(self._train_output, stretch=1)
 
         # Right: saved models + live simulator test
@@ -249,8 +249,8 @@ class TrainPage(QWidget):
         for r_idx, (_, row) in enumerate(table.iterrows()):
             rid = str(row["id"])
             self._record_ids.append(rid)
-            cv_val = f"{row['cv_accuracy']:.1%}" if pd.notna(row["cv_accuracy"]) else "—"
-            test_val = f"{row['test_accuracy']:.1%}" if pd.notna(row["test_accuracy"]) else "—"
+            cv_val = f"{row['cv_accuracy']:.1%}" if pd.notna(row["cv_accuracy"]) else "-"
+            test_val = f"{row['test_accuracy']:.1%}" if pd.notna(row["test_accuracy"]) else "-"
             self._models_table.setItem(r_idx, 0, QTableWidgetItem(rid))
             self._models_table.setItem(r_idx, 1, QTableWidgetItem(str(row["model"])))
             self._models_table.setItem(r_idx, 2, QTableWidgetItem(str(row["features"])))

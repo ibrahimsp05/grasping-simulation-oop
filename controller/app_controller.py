@@ -129,7 +129,7 @@ class AppController(QObject):
     def current_user(self) -> User | None:
         return self._current_user
 
-    # ------------------------------------------------------------ signal wiring
+    # signal wiring
     def _connect_signals(self) -> None:
         self._window.navigate_requested.connect(self.navigate)
         self._window.logout_requested.connect(self._logout)
@@ -154,7 +154,7 @@ class AppController(QObject):
         self._users_page.toggle_active_requested.connect(self._admin_toggle_active)
         self._users_page.delete_user_requested.connect(self._admin_delete_user)
 
-    # ------------------------------------------------------------ navigation
+    # navigation
     def navigate(self, key: str) -> None:
         if key not in self.PUBLIC_PAGES and self._current_user is None:
             self._window.show_page("login")
@@ -186,7 +186,7 @@ class AppController(QObject):
     def _back_from_info(self) -> None:
         self.navigate("dashboard" if self._current_user else "main_menu")
 
-    # ------------------------------------------------------------ auth
+    # auth
     def _login(self, username: str, password: str) -> None:
         try:
             user = self._auth.login(username, password)
@@ -210,7 +210,7 @@ class AppController(QObject):
         self._window.set_authenticated(None, is_admin=False)
         self.navigate("main_menu")
 
-    # ------------------------------------------------------------ dashboard & users
+    # dashboard & users
     def _on_data_updated(self) -> None:
         self._refresh_dashboard()
         self._train_controller.refresh()
@@ -224,7 +224,7 @@ class AppController(QObject):
             model_count = len(self._model_store.list_for(self._current_user.username))
             logs = self._reports.recent_activity(self._current_user, limit=1)
             last_act = (
-                f"[{logs.iloc[0]['timestamp']}] {logs.iloc[0]['action']} — {logs.iloc[0]['details']}"
+                f"[{logs.iloc[0]['timestamp']}] {logs.iloc[0]['action']} - {logs.iloc[0]['details']}"
                 if not logs.empty
                 else "No activity yet."
             )

@@ -79,7 +79,7 @@ class SimulationController(QObject):
             self._grasp_service.summarize(self._filtered_frame),
         )
 
-    # ------------------------------------------------------------ simulation
+    # simulation
     def _start_simulation(self, params: dict) -> None:
         request = SimulationRequest(
             gripper=params["gripper"],
@@ -97,7 +97,7 @@ class SimulationController(QObject):
 
         self._stop_event.clear()
         sid = self._session_id
-        self._sim_page.set_running(True, f"Running {request.gripper} × {request.object} ({request.n_grasps} grasps)…")
+        self._sim_page.set_running(True, f"Running {request.gripper} × {request.object} ({request.n_grasps} grasps)...")
 
         def _task(progress_cb):
             def _on_sim_progress(prog) -> None:
@@ -142,7 +142,7 @@ class SimulationController(QObject):
 
     def _stop_simulation(self) -> None:
         self._stop_event.set()
-        self._sim_page.set_progress(0, 0, "Stopping after current grasp…")
+        self._sim_page.set_progress(0, 0, "Stopping after current grasp...")
 
     def _on_simulation_finished(self, session_id: int, frame: pd.DataFrame, request: SimulationRequest) -> None:
         if session_id != self._session_id:
@@ -192,7 +192,7 @@ class SimulationController(QObject):
         self._sim_page.set_running(False, f"Simulation failed: {exc}")
         self._window.show_error(str(exc), "Simulation Error")
 
-    # ------------------------------------------------------------ records
+    # records
     def refresh_records(self, force: bool = False) -> None:
         if not force and not self._records_dirty:
             return

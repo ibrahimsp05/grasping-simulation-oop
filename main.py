@@ -72,7 +72,7 @@ def main() -> int:
         return 1
 
     # Keep a strong reference to the controller for the lifetime of the window
-    window._controller = AppController(  # noqa: SLF001
+    window._controller = AppController(
         window=window,
         auth=auth,
         grasps=grasps,

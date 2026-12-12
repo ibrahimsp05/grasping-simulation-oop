@@ -47,7 +47,7 @@ class ReportService:
         logs = self.recent_activity(actor, limit=15)
 
         lines = [
-            "Robotic Grasp Planner — Summary Report",
+            "Robotic Grasp Planner - Summary Report",
             f"Generated: {utc_now_iso()}",
             f"Created by: {actor.username} ({actor.role})",
             "=" * 56,
@@ -89,7 +89,7 @@ class ReportService:
             lines.append("   No activity logged yet.")
         else:
             for _, row in logs.iterrows():
-                lines.append(f"   [{row['timestamp']}] {row['username']} — {row['action']}: {row['details']}")
+                lines.append(f"   [{row['timestamp']}] {row['username']} - {row['action']}: {row['details']}")
 
         return "\n".join(lines)
 

@@ -128,7 +128,7 @@ class MainWindow(QMainWindow):
                 large_text=self._large_text_action.isChecked(),
             )
 
-    # ------------------------------------------------------------ page registry
+    # page registry
     def register_page(self, key: str, widget: QWidget) -> None:
         self._pages[key] = widget
         self._stack.addWidget(widget)
@@ -156,7 +156,7 @@ class MainWindow(QMainWindow):
             if key in self._nav_buttons:
                 self._nav_buttons[key].setVisible(is_admin)
 
-    # ------------------------------------------------------------ dialogs
+    # dialogs
     def show_error(self, message: str, title: str = "Error") -> None:
         QMessageBox.critical(self, title, message)
 
@@ -173,6 +173,6 @@ class MainWindow(QMainWindow):
         )
         return reply == QMessageBox.StandardButton.Yes
 
-    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 — Qt override
+    def closeEvent(self, event: QCloseEvent) -> None:
         self.closing.emit()
         super().closeEvent(event)

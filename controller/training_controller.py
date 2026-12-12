@@ -127,7 +127,7 @@ class TrainingController(QObject):
         if self._last_model is not None and self._active_record_id is None and self._last_run is not None:
             combo_items.append((f"Unsaved: {self._last_run.model_name}", "__unsaved__"))
         for rec in records:
-            acc = f"{rec.test_accuracy:.1%}" if rec.test_accuracy is not None else "—"
+            acc = f"{rec.test_accuracy:.1%}" if rec.test_accuracy is not None else "-"
             combo_items.append((f"{rec.record_id} ({rec.model_name}, {acc})", rec.record_id))
         selected = self._active_record_id or ("__unsaved__" if combo_items else None)
         self._results_page.set_available_models(combo_items, selected)
@@ -170,7 +170,7 @@ class TrainingController(QObject):
                     fp = GraspDataset(candidate, feature_set, run.pose).balanced(seed=run.seed).fingerprint()
                     if fp == target_fp:
                         return candidate
-                except Exception:  # noqa: BLE001 — skip incompatible CSVs
+                except Exception:
                     continue
 
         for fallback_path in (None, self._train_page.current_dataset_path()):
@@ -191,7 +191,7 @@ class TrainingController(QObject):
         if self._load_saved_record(record_id, user):
             self.refresh_plots(force=True)
 
-    # ------------------------------------------------------------ training
+    # training
     def _start_training(self, params: dict) -> None:
         dataset_path = params.get("dataset_path")
         if not dataset_path:
@@ -214,7 +214,7 @@ class TrainingController(QObject):
             cv_folds=int(params["cv_folds"]),
         )
         sid = self._session_id
-        self._train_page.set_busy(True, f"Training {run.model_name} ({run.feature_set}, per_pair={run.per_pair})…")
+        self._train_page.set_busy(True, f"Training {run.model_name} ({run.feature_set}, per_pair={run.per_pair})...")
         self._train_page.set_can_save(False)
 
         self._workers.start(
@@ -264,7 +264,7 @@ class TrainingController(QObject):
         self._train_page.set_busy(False)
         self._window.show_error(str(exc), "Training Error")
 
-    # ------------------------------------------------------------ model store & Bonus 3 (Reproduce)
+    # model store & Bonus 3 (Reproduce)
     def _save_last_model(self) -> None:
         user = self._get_user()
         if user is None or self._last_model is None or self._last_result is None:
@@ -327,7 +327,7 @@ class TrainingController(QObject):
             return
 
         sid = self._session_id
-        self._train_page.set_busy(True, f"Reproducing '{record_id}'…")
+        self._train_page.set_busy(True, f"Reproducing '{record_id}'...")
         self._workers.start(
             lambda: reproduce(record, frame),
             on_finished=lambda rep, s=sid: self._on_reproduce_finished(s, record_id, rep),
@@ -348,7 +348,7 @@ class TrainingController(QObject):
         self._train_page.set_training_summary(msg)
         self._window.show_info(msg, "Reproduce Result")
 
-    # ------------------------------------------------------------ live simulator evaluation
+    # live simulator evaluation
     def _evaluate_in_simulator(self, params: dict) -> None:
         user = self._get_user()
         if user is None:
@@ -398,7 +398,7 @@ class TrainingController(QObject):
 
         sid = self._session_id
         self._train_page.set_busy(True)
-        self._train_page.set_eval_status(f"Evaluating {label} on {n_grasps} unseen {gripper} × {obj} grasps…")
+        self._train_page.set_eval_status(f"Evaluating {label} on {n_grasps} unseen {gripper} × {obj} grasps...")
 
         def _task():
             out = self._sim_service.evaluate_predictor(
@@ -438,7 +438,7 @@ class TrainingController(QObject):
         self._train_page.set_eval_status(f"Evaluation failed: {exc}")
         self._window.show_error(str(exc), "Simulator Evaluation Error")
 
-    # ------------------------------------------------------------ Bonus 1: Evaluation plots & generalisation
+    # Bonus 1: Evaluation plots & generalisation
     def refresh_plots(self, force: bool = False) -> None:
         if not force and not self._plots_dirty:
             return
@@ -463,7 +463,7 @@ class TrainingController(QObject):
         try:
             grasp_data = evaluation.grasp_configurations(frame)
             self._results_page.set_grasp_figure(plots.grasp_configuration_figure(grasp_data))
-        except Exception as exc:  # noqa: BLE001 — display plot failure cleanly
+        except Exception as exc:
             self._results_page.clear_grasp_plot(f"Unable to render 3D grasp plot: {exc}")
 
         model = self._last_model
@@ -482,7 +482,7 @@ class TrainingController(QObject):
             roc_d = evaluation.roc(model, X_test, y_test)
             pr_d = evaluation.precision_recall(model, X_test, y_test)
             cal_d = evaluation.calibration(model, X_test, y_test)
-        except Exception as exc:  # noqa: BLE001 — display plot failure cleanly
+        except Exception as exc:
             self._results_page.clear_model_plots(f"Unable to compute evaluation plots: {exc}")
             return
 
@@ -521,12 +521,12 @@ class TrainingController(QObject):
     ) -> None:
         if self._learning_running:
             self._learning_pending = True
-            self._results_page.clear_learning_plot("Waiting for previous learning curve to finish…")
+            self._results_page.clear_learning_plot("Waiting for previous learning curve to finish...")
             return
 
         self._learning_running = True
         self._learning_pending = False
-        self._results_page.clear_learning_plot("Computing learning curve…")
+        self._results_page.clear_learning_plot("Computing learning curve...")
 
         def _compute_learning_curve():
             if isinstance(model, GraspClassifier):
@@ -581,7 +581,7 @@ class TrainingController(QObject):
         sid = self._session_id
         self._results_page.set_generalisation_busy(
             True,
-            f"Running generalisation test (hold out by '{holdout_by}', model='{model_choice}')…",
+            f"Running generalisation test (hold out by '{holdout_by}', model='{model_choice}')...",
         )
 
         self._workers.start(
@@ -603,7 +603,7 @@ class TrainingController(QObject):
         self._results_page.set_generalisation_busy(False, f"Error: {exc}")
         self._window.show_error(str(exc), "Generalisation Test Error")
 
-    # ------------------------------------------------------------ Bonus 2: Physics vs Learned vs Hybrid
+    # Bonus 2: Physics vs Learned vs Hybrid
     def _run_physics_comparison(self) -> None:
         if self._last_model is None or self._last_run is None or self._last_frame is None:
             self._window.show_error("Train a model on the Train & Models page first.")
@@ -615,7 +615,7 @@ class TrainingController(QObject):
         feature_set = FEATURE_SETS[run.feature_set]
         sid = self._session_id
 
-        self._results_page.set_physics_busy(True, "Computing analytic (Ferrari-Canny / antipodal) vs learned vs hybrid…")
+        self._results_page.set_physics_busy(True, "Computing analytic (Ferrari-Canny / antipodal) vs learned vs hybrid...")
         self._workers.start(
             lambda: compare_scorers(
                 frame, model, feature_set, pose=run.pose, seed=run.seed, test_size=run.test_size

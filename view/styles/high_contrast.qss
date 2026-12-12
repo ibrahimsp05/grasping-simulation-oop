@@ -1,4 +1,4 @@
-/* High-Contrast Accessible Theme — Native Desktop Workbench (WCAG AAA) */
+/* High-Contrast Accessible Theme - Native Desktop Workbench (WCAG AAA) */
 
 QWidget {
     font-family: "Segoe UI", Tahoma, sans-serif;
@@ -49,7 +49,7 @@ QMenu::item:selected {
     color: #000000;
 }
 
-/* ---------------------------------------------------------------- Sidebar */
+/* Sidebar */
 QFrame#sidebar {
     background-color: #0A0A0A;
     border-right: 2px solid #FFFFFF;
@@ -115,7 +115,7 @@ QPushButton#logoutButton:hover {
     color: #000000;
 }
 
-/* ---------------------------------------------------------------- Panels & Typography */
+/* Panels & Typography */
 QFrame#card, QFrame#statCard {
     background-color: #0D0D0D;
     border: 1px solid #FFFFFF;
@@ -166,7 +166,7 @@ QLabel#plotPlaceholder {
     padding: 20px;
 }
 
-/* ---------------------------------------------------------------- Buttons */
+/* Buttons */
 QPushButton {
     background-color: #000000;
     color: #FFFFFF;
@@ -239,7 +239,7 @@ QPushButton#dangerButton:disabled {
     border-color: #525252;
 }
 
-/* ---------------------------------------------------------------- Inputs */
+/* Inputs */
 QLineEdit, QComboBox, QSpinBox, QTextEdit {
     background-color: #000000;
     color: #FFFFFF;
@@ -283,7 +283,7 @@ QCheckBox::indicator:checked {
     border-color: #FFD700;
 }
 
-/* ---------------------------------------------------------------- Tables */
+/* Tables */
 QTableView, QTableWidget {
     background-color: #000000;
     alternate-background-color: #121212;
@@ -305,7 +305,7 @@ QHeaderView::section {
     border-bottom: 1px solid #FFFFFF;
 }
 
-/* ---------------------------------------------------------------- Tabs */
+/* Tabs */
 QTabWidget::pane {
     background-color: #0D0D0D;
     border: 1px solid #FFFFFF;
@@ -337,7 +337,7 @@ QTabBar::tab:selected {
     font-weight: 700;
 }
 
-/* ---------------------------------------------------------------- Progress & Misc */
+/* Progress & Misc */
 QProgressBar {
     background-color: #141414;
     border: 1px solid #FFFFFF;
