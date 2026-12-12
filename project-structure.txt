@@ -1,55 +1,108 @@
-grasp_planner/
-├── main.py                      # builds Model, View, Controller and starts the QApplication
-├── config.py                    # paths, sim constants (lift height, hold time = 3 s, approach distance)
+grasping-simulation-oop/
+├── main.py                              # Entry point: builds Model, View, Controller and starts QApplication
+├── config.py                            # App constants, dataset/storage paths, auth validation rules
+├── requirements.txt                     # Python dependencies (PyQt6, pybullet, scikit-learn, pandas, matplotlib, ...)
+├── README.md                            # Setup, GUI launch, data collection, and test instructions
+├── LICENSE
 │
-├── model/                       # NO PyQt imports anywhere in here
-│   ├── entities.py              # dataclasses: User, GraspRecord, TrainedModel, Report, LogEntry
-│   ├── exceptions.py            # AuthError, SimulationError, InsufficientDataError, ...
-│   ├── simulation/
-│   │   ├── environment.py       # connect (DIRECT/GUI), gravity, plane, reset
-│   │   ├── grippers/
-│   │   │   ├── base_gripper.py  # ABC: load(), open(), close(), move_to(pose), get_pose()
-│   │   │   ├── two_finger.py
-│   │   │   └── three_finger.py
-│   │   ├── objects/
-│   │   │   ├── base_object.py   # ABC: load(), get_pose(), height()
-│   │   │   ├── cube.py
-│   │   │   └── cylinder.py
-│   │   ├── sampler.py           # BaseSampler ABC + SphereSampler (sphere radii + Gaussian noise)
-│   │   └── grasp_executor.py    # open, approach pose, advance, close, lift, hold, label
-│   ├── ml/                      # grasp success classifier (no PyQt, no plotting)
-│   │   ├── schema.py            # column names, FeatureSet (which columns a model uses)
-│   │   ├── dataset.py           # GraspDataset: validate, balance per pair, split
-│   │   ├── classifiers.py       # GraspPredictor ABC, 5 classifiers, per-pair model, registry
-│   │   ├── classifier_service.py# ModelTrainer: grid search with cross-validation
-│   │   ├── model_store.py       # ModelStore ABC + FileModelStore (models owned by users)
-│   │   ├── evaluation.py        # metrics and plot data (ROC, calibration, ...)
-│   │   ├── experiments.py       # feature-set comparison, generalisation test (bonus 1)
-│   │   ├── grasp_quality.py     # antipodal check, Ferrari-Canny (bonus 2)
-│   │   ├── experiment_tracking.py# TrainingRun, reproduce a saved model (bonus 3)
-│   │   └── synthetic.py         # fake data, for tests only
+├── model/                               # Model layer (NO PyQt or matplotlib imports)
+│   ├── entities.py                      # Dataclasses: User, GraspSummary, LogEntry
+│   ├── exceptions.py                    # AppError, AuthError, PermissionDeniedError, ValidationError, DatabaseError, InsufficientDataError
+│   ├── auth_service.py                  # PBKDF2-SHA256 password hashing, login, admin bootstrap, RBAC
+│   ├── grasp_service.py                 # Dataset discovery, loading, per-user ownership, filtering, CSV import/export
+│   ├── report_service.py                # Summary report generation, per-user persistence, activity logs, .txt export
+│   ├── scoring_service.py               # Analytic (antipodal / Ferrari-Canny) vs learned vs hybrid scoring comparison
 │   ├── persistence/
-│   │   ├── database.py          # SQLite connection + schema
-│   │   └── repositories.py      # UserRepo, GraspRepo, ModelRepo, ReportRepo, LogRepo
-│   ├── auth_service.py          # hashing, login, permission checks
-│   └── report_service.py        # dataset stats, user activity, logs
+│   │   └── database.py                  # Pandas-backed CSV database with atomic writes + User/Grasp/Log/Report repos
+│   ├── simulation/                      # PyBullet grasping simulation (OOP facade + components)
+│   │   ├── config.py                    # Simulation timing and physics constants (lift height, hold time = 3 s)
+│   │   ├── environment.py               # SimulationEnvironment: connect (DIRECT/GUI), gravity, plane, reset
+│   │   ├── geometry.py                  # Pose transforms and frame math
+│   │   ├── grasp_types.py               # GraspCandidate, GraspResult, pose column helpers
+│   │   ├── contacts.py                  # ContactPoint, ContactSummary, per-finger contact features
+│   │   ├── sampler.py                   # BaseSampler ABC + SphereSampler (sphere radii + Gaussian noise)
+│   │   ├── grasp_executor.py            # Open, approach pose, advance, close, lift, hold, binary label
+│   │   ├── data_collector.py            # GraspDataCollector (balanced/unbalanced collection + progress/cancel)
+│   │   ├── dataset.py                   # Simulation GraspDataset wrapper + seed tracking
+│   │   ├── simulation_service.py        # Facade used by GUI and CLI scripts
+│   │   ├── exceptions.py                # SimulationError, SimulationCancelled, UnknownComponentError, ...
+│   │   ├── grippers/
+│   │   │   ├── base_gripper.py          # BaseGripper ABC
+│   │   │   ├── two_finger.py            # Robotiq2F85Gripper
+│   │   │   └── three_finger.py          # SchunkSDHGripper
+│   │   └── objects/
+│   │       ├── base_object.py           # BaseObject ABC
+│   │       ├── cube.py                  # Cube
+│   │       └── cylinder.py              # Cylinder
+│   └── ml/                              # Grasp success classification (no PyQt, no plotting)
+│       ├── schema.py                    # Column names and FeatureSet definitions
+│       ├── dataset.py                   # GraspDataset: validate, balance per pair, stratified split, fingerprint
+│       ├── classifiers.py               # GraspPredictor ABC, 5 classifiers (LogReg/SVM/RF/KNN/MLP), PerPairClassifier, ThresholdedPredictor, registry
+│       ├── classifier_service.py        # ModelTrainer: grid search with stratified cross-validation
+│       ├── model_store.py               # ModelStore ABC + FileModelStore (per-user joblib models + JSON index)
+│       ├── evaluation.py                # Metrics and plot data (confusion, ROC, PR, calibration, learning curve)
+│       ├── experiments.py               # Feature-set comparison and leave-one-out generalisation test
+│       ├── grasp_quality.py             # Analytic antipodal check and Ferrari-Canny quality metric
+│       ├── experiment_tracking.py       # TrainingRun, compare_records, reproduce saved models
+│       └── synthetic.py                 # Synthetic data generator for unit tests
 │
-├── view/                        # PyQt6 only, no business logic
-│   ├── main_window.py           # QStackedWidget hosting the pages
-│   ├── pages/                   # main_menu, login, about, faq, dashboard,
-│   │                            # simulate, records, models, train, reports
-│   └── widgets/plot_canvas.py   # matplotlib FigureCanvasQTAgg wrapper
+├── view/                                # View layer (PyQt6 + matplotlib only, no business logic)
+│   ├── main_window.py                   # Top-level window, sidebar navigation, View accessibility menu, QStackedWidget
+│   ├── theme.py                         # QSS theme loader + Normal / Large Text font scaling
+│   ├── styles/
+│   │   ├── light.qss                    # Native desktop workbench light theme
+│   │   └── high_contrast.qss            # WCAG AAA high-contrast dark theme
+│   ├── pages/
+│   │   ├── main_menu_page.py            # Pre-login landing page (Login, About, FAQ)
+│   │   ├── login_page.py                # Username/password authentication form
+│   │   ├── admin_setup_dialog.py        # First-run modal dialog to create the initial administrator
+│   │   ├── dashboard_page.py            # Dataset/model stat cards, quick actions, latest activity
+│   │   ├── simulate_page.py             # PyBullet grasp collection controls, progress bar, 3D preview
+│   │   ├── grasp_records_page.py        # Virtualized DataFrame table, filters, CSV import/export, delete own
+│   │   ├── train_page.py                # ML training, per-user saved models, reproduce, live PyBullet testing
+│   │   ├── results_page.py              # 3D grasps, confusion, ROC/PR, calibration, learning curve, generalisation, physics
+│   │   ├── reports_page.py              # Summary reports (save/view/delete/export) and activity log table
+│   │   ├── users_page.py                # Admin-only user management (create, toggle role/status, delete)
+│   │   ├── about_page.py                # Project overview and team credits
+│   │   └── faq_page.py                  # Frequently Asked Questions
+│   └── widgets/
+│       ├── plot_canvas.py               # Reusable FigureCanvasQTAgg + NavigationToolbar2QT widget
+│       └── evaluation_plots.py          # Pure matplotlib Figure builders from model evaluation dataclasses
 │
-├── controller/
-│   ├── app_controller.py        # navigation, session (current user)
-│   ├── auth_controller.py
-│   ├── simulation_controller.py
-│   ├── training_controller.py
-│   ├── report_controller.py
-│   └── workers.py               # QThread workers so long sims don't freeze the GUI
+├── controller/                          # Controller layer (mediates Model and View, runs QThread workers)
+│   ├── app_controller.py                # Navigation, active user session, RBAC, dashboard, admin user actions
+│   ├── simulation_controller.py         # Background PyBullet collection and Grasp Records filtering/IO
+│   ├── training_controller.py           # Async ML training, model store, live testing, plots, generalisation, physics
+│   ├── report_controller.py             # Summary reports and activity log coordination
+│   └── workers.py                       # QThread FunctionWorker and WorkerManager
 │
-├── assets/urdf/                 # the gripper/object models from Moodle
-├── storage/                     # app.db, saved models (*.joblib), exported CSVs
-├── tests/                       # pytest for model layer (easy because it has no Qt)
-└── docs/                        # UML diagrams, report drafts
-└── sandbox/                     # Storing testing scripts before changing main scripts
+├── assets/urdf/grippers/                # Gripper URDF and mesh assets
+│   ├── robotiq_2f_85/                   # Robotiq 2F-85 two-finger gripper (robotiq.urdf + meshes)
+│   └── threeFingers/                    # Schunk SDH three-finger gripper (sdh.urdf + meshes)
+│
+├── data/
+│   ├── grasps_all_pairs_140.csv         # Default 560-row balanced dataset (140 per gripper/object pair)
+│   └── evaluation_seed12345.csv         # Held-out test grasps: planned pose, predicted vs actual outcome
+│
+├── scripts/                             # CLI tools (run from repo root, no GUI needed)
+│   ├── collect_dataset.py               # Collect grasps for one or all gripper/object pairs
+│   ├── demo_grasp.py                    # Replay successful/failed grasps in the PyBullet GUI
+│   ├── evaluate_predictor.py            # Train, sample new grasps, predict, execute, report accuracy
+│   └── plot_grasps.py                   # Plot approach vectors coloured by outcome
+│
+├── tests/                               # pytest suite
+│   ├── test_gui_services.py             # Auth, grasp, report services and persistence
+│   ├── test_ml.py                       # Dataset, classifiers, training, model store, evaluation
+│   ├── data/                            # Small real simulation CSV samples used by the ML tests
+│   └── simulation/                      # conftest + component, contact, execution, geometry tests
+│
+├── docs/
+│   ├── simulation.md                    # Simulation design and usage
+│   ├── ml.md                            # How the GUI trains, saves, tests and plots models
+│   └── grasps_all_pairs.png             # Grasp approach plot for all pairs
+│
+├── storage/                             # Runtime CSV storage (users, grasps, reports, activity_log) & saved models (gitignored)
+│
+└── sandbox/                             # Scratch scripts for experimentation
+    ├── pybullet/                        # Exploration scripts 01-07 + common.py + sandbox_grasps.csv
+    └── ml/train_grasp_models.py         # Standalone classifier comparison and plots

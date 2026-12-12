@@ -13,12 +13,14 @@ from typing import Callable, Iterable, Sequence
 
 import numpy as np
 import pandas as pd
+import pybullet as p
 
 from .config import SimulationConfig
 from .data_collector import GraspDataCollector
 from .dataset import SEED_COLUMN, GraspDataset
 from .environment import SimulationEnvironment
-from .exceptions import InvalidParameterError, SeedReuseWarning, UnknownComponentError
+from .exceptions import (InvalidParameterError, SeedReuseWarning, SimulationCancelled,
+                         SimulationError, UnknownComponentError)
 from .grasp_executor import GraspExecutor
 from .grasp_types import (PLANNED_POSE_FEATURES_6D, PLANNED_PREFIX, GraspCandidate,
                           GraspResult, pose_columns)
@@ -103,11 +105,16 @@ class SimulationService:
         with SimulationEnvironment(gui=request.gui, config=self._config) as env:
             collector = GraspDataCollector(GraspExecutor(env, gripper, obj),
                                            SphereSampler(request.seed))
-            if request.balanced:
-                dataset = collector.collect_balanced(request.n_grasps // 2, request.max_attempts,
-                                                     on_progress, should_stop)
-            else:
-                dataset = collector.collect(request.n_grasps, on_progress, should_stop)
+            try:
+                if request.balanced:
+                    dataset = collector.collect_balanced(request.n_grasps // 2, request.max_attempts,
+                                                         on_progress, should_stop)
+                else:
+                    dataset = collector.collect(request.n_grasps, on_progress, should_stop)
+            except p.error as exc:
+                if request.gui and not env.is_connected:
+                    raise SimulationCancelled("PyBullet 3D viewer window was closed") from exc
+                raise SimulationError(f"PyBullet error: {exc}") from exc
         return dataset.with_seed(request.seed)
 
     def run_all_pairs(self, n_grasps_per_pair: int, seed: int | None = 0,
