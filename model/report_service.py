@@ -7,10 +7,12 @@ from pathlib import Path
 
 import pandas as pd
 
+from model.audit_service import AuditService
+from model.dataset_service import DatasetService
 from model.entities import User
 from model.exceptions import DatabaseError, PermissionDeniedError, ValidationError
 from model.grasp_service import GraspService
-from model.ml import FileModelStore
+from model.model_service import ModelService
 from model.persistence.database import (
     ActivityLogRepository,
     ReportRepository,
@@ -24,26 +26,34 @@ class ReportService:
 
     def __init__(
         self,
-        grasps: GraspService,
+        datasets: DatasetService,
+        models: ModelService,
+        audit: AuditService,
         logs: ActivityLogRepository,
         users: UserRepository,
         reports: ReportRepository,
-        model_store: FileModelStore,
     ) -> None:
-        self._grasps = grasps
+        self._datasets = datasets
+        self._models = models
+        self._audit = audit
         self._logs = logs
         self._users = users
         self._reports = reports
-        self._model_store = model_store
 
     def recent_activity(self, actor: User, limit: int = 200) -> pd.DataFrame:
-        username = None if actor.is_admin else actor.username
-        return self._logs.list_recent(username=username, limit=limit)
+        """Newest audit entries the actor may see (same visibility as the Audit Log page)."""
+        return self._audit.query(actor, limit=limit)
 
-    def build_summary_report(self, actor: User, dataset_path: Path | None = None) -> str:
-        frame = self._grasps.load_dataset(dataset_path, actor=actor)
-        summary = self._grasps.summarize(frame)
-        records = self._model_store.list_for(actor.username)
+    def build_summary_report(self, actor: User, dataset_id: str | None = None) -> str:
+        if dataset_id:
+            frame = self._datasets.load(actor, dataset_id, audit=False)
+            source = self._datasets.get(actor, dataset_id)[0].name
+        else:
+            frame = self._datasets.combined_rows(actor)
+            source = "All datasets you own"
+        summary = GraspService.summarize(frame)
+        accessible = self._datasets.list_accessible(actor)
+        models = self._models.list_accessible(actor)
         logs = self.recent_activity(actor, limit=15)
 
         lines = [
@@ -53,7 +63,7 @@ class ReportService:
             "=" * 56,
             "",
             "1. Dataset Summary",
-            f"   Source:       {dataset_path or 'Default dataset'}",
+            f"   Source:       {source}",
             f"   Total rows:   {summary.total}",
             f"   Successes:    {summary.successes} ({summary.success_rate:.1%})",
             f"   Failures:     {summary.failures}",
@@ -69,13 +79,18 @@ class ReportService:
                 lines.append(f"     - {g} / {o}: {int(row['count'])} grasps, {row['mean']:.1%} success")
             lines.append("")
 
-        lines.append(f"2. Saved Models for '{actor.username}' ({len(records)})")
-        if not records:
+        lines.append(f"   Datasets you can access ({len(accessible)}):")
+        for info, level in accessible[:15]:
+            lines.append(f"     - {info.name} [{info.owner}, {level.label}]: {info.row_count} rows")
+        lines.append("")
+
+        lines.append(f"2. Models available to '{actor.username}' ({len(models)})")
+        if not models:
             lines.append("   No saved models yet.")
         else:
-            for rec in records[:10]:
+            for rec, level in models[:10]:
                 acc = f"{rec.test_accuracy:.1%}" if rec.test_accuracy is not None else "N/A"
-                lines.append(f"   - {rec.record_id}: {rec.model_name} (test acc={acc})")
+                lines.append(f"   - {rec.label}: {rec.model_name} (test acc={acc}) [{rec.owner}, {level.label}]")
         lines.append("")
 
         if actor.is_admin:
@@ -93,8 +108,8 @@ class ReportService:
 
         return "\n".join(lines)
 
-    def generate_and_save_report(self, actor: User, dataset_path: Path | None = None) -> dict[str, str]:
-        content = self.build_summary_report(actor, dataset_path)
+    def generate_and_save_report(self, actor: User, dataset_id: str | None = None) -> dict[str, str]:
+        content = self.build_summary_report(actor, dataset_id)
         report_id = f"rep_{secrets.token_hex(4)}"
         title = f"Summary Report ({actor.username})"
         saved = self._reports.add(report_id, actor.username, title, content)

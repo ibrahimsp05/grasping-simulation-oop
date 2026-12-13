@@ -1,4 +1,8 @@
-"""Grasp dataset loading, ownership enforcement, filtering, and CSV import/export."""
+"""Grasp rows: saving simulation output, CSV import/export, filtering, and summaries.
+
+Storage and permissions are handled by `DatasetService`; this service only
+prepares rows (tagging who created them) and handles files on disk.
+"""
 
 from __future__ import annotations
 
@@ -6,128 +10,56 @@ from pathlib import Path
 
 import pandas as pd
 
-from config import DATA_DIR, DEFAULT_DATASET_PATH, STORAGE_DIR
-from model.entities import GraspSummary, User
-from model.exceptions import DatabaseError, PermissionDeniedError, ValidationError
-from model.persistence.database import ActivityLogRepository, GraspRepository, utc_now_iso
+from model.dataset_service import DatasetService
+from model.entities import DatasetInfo, GraspSummary, User
+from model.exceptions import DatabaseError, ValidationError
+from model.persistence.database import ActivityLogRepository, utc_now_iso
 
 
 class GraspService:
-    """High-level operations on grasp CSV datasets using pandas with user ownership."""
+    """High-level operations on grasp rows, always on behalf of a signed-in user."""
 
-    def __init__(
-        self,
-        grasps: GraspRepository,
-        logs: ActivityLogRepository,
-        default_dataset_path: Path = DEFAULT_DATASET_PATH,
-    ) -> None:
-        self._grasps = grasps
+    def __init__(self, datasets: DatasetService, logs: ActivityLogRepository) -> None:
+        self._datasets = datasets
         self._logs = logs
-        self._default_dataset_path = Path(default_dataset_path)
-
-    @property
-    def user_grasps_path(self) -> Path:
-        return self._grasps.path
 
     @staticmethod
-    def _is_grasp_dataset_csv(path: Path) -> bool:
-        """Return True if *path* is a readable CSV containing a ``success`` label column."""
-        try:
-            cols = pd.read_csv(path, nrows=0).columns
-        except Exception:
-            return False
-        return "success" in cols
+    def _tag(frame: pd.DataFrame, actor: User) -> pd.DataFrame:
+        tagged = frame.copy()
+        tagged["created_by"] = actor.username
+        tagged["created_at"] = utc_now_iso()
+        return tagged
 
-    def available_datasets(self, include_user_grasps: bool = True) -> list[Path]:
-        """Return existing grasp CSV dataset paths from data/ and storage/."""
-        candidates: list[Path] = []
-        if self._default_dataset_path.exists() and self._is_grasp_dataset_csv(self._default_dataset_path):
-            candidates.append(self._default_dataset_path)
-        if include_user_grasps and self._grasps.path.exists() and self._grasps.path not in candidates:
-            candidates.append(self._grasps.path)
-        for folder in (DATA_DIR, STORAGE_DIR):
-            if not folder.exists():
-                continue
-            for csv_path in sorted(folder.glob("*.csv")):
-                if csv_path.name in {"users.csv", "activity_log.csv", "reports.csv"}:
-                    continue
-                if not include_user_grasps and csv_path.resolve() == self._grasps.path.resolve():
-                    continue
-                if csv_path in candidates:
-                    continue
-                if self._is_grasp_dataset_csv(csv_path):
-                    candidates.append(csv_path)
-        return candidates
+    def _store(
+        self,
+        actor: User,
+        rows: pd.DataFrame,
+        dataset_id: str | None,
+        new_name: str,
+        action: str,
+    ) -> DatasetInfo:
+        if dataset_id:
+            return self._datasets.append_rows(actor, dataset_id, rows, action=action)
+        return self._datasets.create(
+            actor, new_name, rows, action=action,
+            details=f"Saved {len(rows)} grasp rows into new dataset '{new_name}'.",
+        )
 
-    def training_datasets(self) -> list[Path]:
-        """Return valid grasp CSV datasets for ML training (excluding storage/grasps.csv)."""
-        return self.available_datasets(include_user_grasps=False)
-
-    def load_dataset(self, path: str | Path | None = None, actor: User | None = None) -> pd.DataFrame:
-        target = Path(path) if path is not None else self._default_dataset_path
-        if not target.exists():
-            if self._grasps.has_records():
-                frame = self._grasps.load_all()
-            else:
-                return pd.DataFrame()
-        else:
-            try:
-                frame = pd.read_csv(target)
-            except pd.errors.EmptyDataError:
-                return pd.DataFrame()
-            except Exception as exc:
-                raise DatabaseError(f"Could not read dataset '{target}': {exc}") from exc
-
-        # Enforce user-specific ownership on user-generated grasps.csv
-        if (
-            actor is not None
-            and not actor.is_admin
-            and "created_by" in frame.columns
-            and target.resolve() == self._grasps.path.resolve()
-        ):
-            frame = frame[frame["created_by"].astype(str).str.lower() == actor.username.lower()].reset_index(drop=True)
-        return frame
-
-    def append_simulation_results(
+    def save_simulation_results(
         self,
         frame: pd.DataFrame,
-        username: str,
-        save_to: str | Path | None = None,
-    ) -> int:
+        actor: User,
+        dataset_id: str | None = None,
+        new_name: str = "",
+    ) -> DatasetInfo | None:
+        """Store simulated rows in an editable dataset, or in a new one called `new_name`."""
         if frame is None or frame.empty:
-            return 0
-        tagged = frame.copy()
-        tagged["created_by"] = username
-        tagged["created_at"] = utc_now_iso()
-        added = self._grasps.append(tagged)
-        if save_to is not None:
-            dest = Path(save_to)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            tagged.to_csv(dest, index=False)
-        self._logs.log(username, "simulation_saved", f"Saved {added} grasp rows (created_by={username}).")
-        return added
+            return None
+        return self._store(actor, self._tag(frame, actor), dataset_id,
+                           new_name or f"Simulation {utc_now_iso()}", "simulation_saved")
 
-    def delete_own_grasps(self, actor: User) -> int:
-        """Delete all rows in storage/grasps.csv owned by `actor` (or all rows if admin)."""
-        if actor is None:
-            raise PermissionDeniedError("Sign in to manage grasp records.")
-        existing = self._grasps.load_all()
-        if existing.empty:
-            return 0
-        if actor.is_admin:
-            removed = len(existing)
-            self._grasps.replace(existing.iloc[0:0])
-        elif "created_by" in existing.columns:
-            mask = existing["created_by"].astype(str).str.lower() == actor.username.lower()
-            removed = int(mask.sum())
-            self._grasps.replace(existing[~mask].reset_index(drop=True))
-        else:
-            removed = 0
-        if removed:
-            self._logs.log(actor.username, "delete_grasps", f"Deleted {removed} stored grasp rows.")
-        return removed
-
-    def import_csv(self, source_path: str | Path, username: str) -> pd.DataFrame:
+    def import_csv(self, source_path: str | Path, actor: User, dataset_id: str | None = None) -> DatasetInfo:
+        """Read an external CSV and store it as a new dataset (named after the file) or append it."""
         src = Path(source_path)
         if not src.exists():
             raise ValidationError(f"File not found: {src}")
@@ -137,14 +69,17 @@ class GraspService:
             raise DatabaseError(f"Could not parse CSV '{src.name}': {exc}") from exc
         if frame.empty:
             raise ValidationError("The selected CSV file is empty.")
-        tagged = frame.copy()
-        tagged["created_by"] = username
-        tagged["created_at"] = utc_now_iso()
-        self._grasps.append(tagged)
-        self._logs.log(username, "import_csv", f"Imported {len(tagged)} rows from '{src.name}'.")
-        return tagged
+        if "success" not in frame.columns:
+            raise ValidationError("The CSV needs a 'success' label column to be a grasp dataset.")
+        return self._store(actor, self._tag(frame, actor), dataset_id, src.stem, "import_csv")
 
-    def export_csv(self, frame: pd.DataFrame, destination: str | Path, username: str) -> Path:
+    def export_csv(
+        self,
+        frame: pd.DataFrame,
+        destination: str | Path,
+        actor: User,
+        dataset_id: str = "",
+    ) -> Path:
         if frame is None or frame.empty:
             raise ValidationError("There are no rows to export.")
         dest = Path(destination)
@@ -153,7 +88,8 @@ class GraspService:
             frame.to_csv(dest, index=False)
         except Exception as exc:
             raise DatabaseError(f"Could not export CSV to '{dest}': {exc}") from exc
-        self._logs.log(username, "export_csv", f"Exported {len(frame)} rows to '{dest.name}'.")
+        self._logs.log(actor.username, "export_csv", f"Exported {len(frame)} rows to '{dest.name}'.",
+                       resource_type="dataset" if dataset_id else "", resource_id=dataset_id)
         return dest
 
     @staticmethod
@@ -162,7 +98,10 @@ class GraspService:
         gripper: str | None = None,
         obj: str | None = None,
         outcome: str | None = None,
+        reset_index: bool = True,
     ) -> pd.DataFrame:
+        """Rows matching the filters ("All" or None = no filter). With reset_index=False the
+        original row labels are kept, so callers can map selections back to the source rows."""
         if frame is None or frame.empty:
             return pd.DataFrame()
         out = frame
@@ -173,7 +112,7 @@ class GraspService:
         if outcome and outcome != "All" and "success" in out.columns:
             target = 1 if outcome == "Success" else 0
             out = out[out["success"].astype(int) == target]
-        return out.reset_index(drop=True)
+        return out.reset_index(drop=True) if reset_index else out
 
     @staticmethod
     def summarize(frame: pd.DataFrame) -> GraspSummary:
