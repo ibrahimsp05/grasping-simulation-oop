@@ -1,4 +1,4 @@
-"""Summary reports (per-user persisted) and activity log page."""
+"""Summary reports (per-user persisted); the full activity history lives on the Audit Log page."""
 
 from __future__ import annotations
 
@@ -20,9 +20,10 @@ from PyQt6.QtWidgets import (
 
 
 class ReportsPage(QWidget):
-    """Generates, saves, views, deletes, and exports per-user reports alongside activity logs."""
+    """Generates, saves, views, deletes, and exports per-user reports."""
 
     refresh_requested = pyqtSignal()
+    open_audit_requested = pyqtSignal()
     generate_save_requested = pyqtSignal()
     delete_report_requested = pyqtSignal(str)
     export_report_requested = pyqtSignal(str, str)
@@ -36,7 +37,7 @@ class ReportsPage(QWidget):
         layout.setSpacing(12)
 
         top = QHBoxLayout()
-        title = QLabel("Reports & Activity Log")
+        title = QLabel("Reports")
         title.setObjectName("pageTitle")
         gen_btn = QPushButton("Generate & Save Report")
         gen_btn.setObjectName("primaryButton")
@@ -53,21 +54,24 @@ class ReportsPage(QWidget):
         export_btn.setAccessibleName("Export report to text file")
         export_btn.setToolTip("Save the currently displayed report to a plain-text file")
         export_btn.clicked.connect(self._on_export)
+        audit_btn = QPushButton("Open Audit Log")
+        audit_btn.setAccessibleName("Open the audit log page")
+        audit_btn.setToolTip("See and filter every recorded action, including sharing and merges")
+        audit_btn.clicked.connect(self.open_audit_requested.emit)
         refresh_btn = QPushButton("Refresh")
-        refresh_btn.setAccessibleName("Refresh reports and activity log")
-        refresh_btn.setToolTip("Reload saved reports and recent activity entries")
+        refresh_btn.setAccessibleName("Refresh reports")
+        refresh_btn.setToolTip("Reload saved reports and rebuild the live summary")
         refresh_btn.clicked.connect(self.refresh_requested.emit)
         top.addWidget(title)
         top.addStretch(1)
         top.addWidget(gen_btn)
         top.addWidget(self._del_btn)
         top.addWidget(export_btn)
+        top.addWidget(audit_btn)
         top.addWidget(refresh_btn)
         layout.addLayout(top)
 
-        splitter = QSplitter(Qt.Orientation.Vertical)
-
-        # Upper section: saved reports list + report viewer
+        # Saved reports list + report viewer
         upper = QSplitter(Qt.Orientation.Horizontal)
         self._reports_table = QTableWidget(0, 3)
         self._reports_table.setHorizontalHeaderLabels(["Report ID", "Created By", "Created At"])
@@ -83,19 +87,7 @@ class ReportsPage(QWidget):
         upper.addWidget(self._report_text)
         upper.setStretchFactor(0, 0)
         upper.setStretchFactor(1, 1)
-        splitter.addWidget(upper)
-
-        # Lower section: activity log
-        self._log_table = QTableWidget(0, 4)
-        self._log_table.setHorizontalHeaderLabels(["Timestamp", "User", "Action", "Details"])
-        self._log_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self._log_table.horizontalHeader().setStretchLastSection(True)
-        self._log_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        splitter.addWidget(self._log_table)
-
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 1)
-        layout.addWidget(splitter, stretch=1)
+        layout.addWidget(upper, stretch=1)
 
     def set_report_text(self, text: str) -> None:
         self._report_text.setPlainText(text)
@@ -109,14 +101,6 @@ class ReportsPage(QWidget):
             self._reports_table.setItem(r_idx, 2, QTableWidgetItem(str(row.get("created_at", ""))))
         self._reports_table.clearSelection()
         self._del_btn.setEnabled(False)
-
-    def set_activity_log(self, frame: pd.DataFrame) -> None:
-        self._log_table.setRowCount(len(frame))
-        for r_idx, (_, row) in enumerate(frame.iterrows()):
-            self._log_table.setItem(r_idx, 0, QTableWidgetItem(str(row.get("timestamp", ""))))
-            self._log_table.setItem(r_idx, 1, QTableWidgetItem(str(row.get("username", ""))))
-            self._log_table.setItem(r_idx, 2, QTableWidgetItem(str(row.get("action", ""))))
-            self._log_table.setItem(r_idx, 3, QTableWidgetItem(str(row.get("details", ""))))
 
     def _on_report_selected(self) -> None:
         row = self._reports_table.currentRow()
