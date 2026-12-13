@@ -15,3 +15,11 @@ MODELS_DIR = STORAGE_DIR / "models"
 MIN_USERNAME_LENGTH = 3
 MIN_PASSWORD_LENGTH = 6
 VALID_ROLES = ("user", "admin")
+
+# Owner name for bundled datasets in data/ (readable by everyone); reserved, so no
+# account can be registered under it or under the log's placeholder names.
+SYSTEM_OWNER = "system"
+RESERVED_USERNAMES = (SYSTEM_OWNER, "anonymous")
+
+MAX_NAME_LENGTH = 80  # dataset and model display names
+AUDIT_QUERY_LIMIT = 2000  # rows shown in the audit log view

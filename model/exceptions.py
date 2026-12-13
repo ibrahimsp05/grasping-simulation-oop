@@ -23,5 +23,9 @@ class DatabaseError(AppError):
     """Raised when reading or writing persistent CSV storage fails."""
 
 
+class NotFoundError(AppError):
+    """Raised when a requested record (dataset, share, ...) does not exist."""
+
+
 class InsufficientDataError(AppError):
     """Raised when a dataset has too few rows for an operation."""
