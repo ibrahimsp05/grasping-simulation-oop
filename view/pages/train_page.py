@@ -1,8 +1,6 @@
-"""ML classifier training, per-user saved model management, and live simulator testing."""
+"""ML classifier training, saved (own and shared) model management, and live simulator testing."""
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import pandas as pd
 from PyQt6.QtCore import Qt, pyqtSignal
@@ -45,6 +43,7 @@ class TrainPage(QWidget):
     ) -> None:
         super().__init__(parent)
         self._record_ids: list[str] = []
+        self._record_owned: list[bool] = []
         self._busy: bool = False
 
         layout = QVBoxLayout(self)
@@ -78,7 +77,7 @@ class TrainPage(QWidget):
         form = QFormLayout()
         self._dataset_combo = QComboBox()
         self._dataset_combo.setAccessibleName("Training dataset")
-        self._dataset_combo.setToolTip("Grasp CSV dataset used to train and validate the classifier")
+        self._dataset_combo.setToolTip("Dataset (your own, shared with you, or bundled) used to train and validate")
         self._model_combo = QComboBox()
         self._model_combo.addItems(model_names)
         if "svm_rbf" in model_names:
@@ -149,12 +148,15 @@ class TrainPage(QWidget):
         models_card.setObjectName("card")
         m_layout = QVBoxLayout(models_card)
         m_layout.setContentsMargins(16, 16, 16, 16)
-        m_title = QLabel("2. Your Saved Models")
+        m_title = QLabel("2. Saved Models (yours and shared with you)")
         m_title.setObjectName("sectionTitle")
         m_layout.addWidget(m_title)
 
-        self._models_table = QTableWidget(0, 5)
-        self._models_table.setHorizontalHeaderLabels(["ID", "Model", "Features", "CV Acc", "Test Acc"])
+        self._models_table = QTableWidget(0, 7)
+        self._models_table.setHorizontalHeaderLabels(
+            ["Name", "Model", "Features", "CV Acc", "Test Acc", "Owner", "Your Access"]
+        )
+        self._models_table.setAccessibleName("Saved models you can use")
         self._models_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self._models_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self._models_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
@@ -170,7 +172,7 @@ class TrainPage(QWidget):
         self._delete_btn = QPushButton("Delete Selected")
         self._delete_btn.setObjectName("dangerButton")
         self._delete_btn.setAccessibleName("Delete selected saved model")
-        self._delete_btn.setToolTip("Permanently remove the selected model from your model store")
+        self._delete_btn.setToolTip("Permanently remove the selected model (only its owner can do this)")
         self._delete_btn.clicked.connect(self._on_delete)
         m_btns.addWidget(self._reproduce_btn)
         m_btns.addWidget(self._delete_btn)
@@ -228,41 +230,43 @@ class TrainPage(QWidget):
         splitter.setStretchFactor(1, 1)
         layout.addWidget(splitter, stretch=1)
 
-    def set_datasets(self, paths: list[Path]) -> None:
-        current = self.current_dataset_path()
+    def set_datasets(self, items: list[tuple[str, str]]) -> None:
+        """`items` are (label, dataset_id) pairs."""
+        current = self.current_dataset_id()
         self._dataset_combo.clear()
-        for path in paths:
-            self._dataset_combo.addItem(path.name, str(path))
-        if current:
-            for idx in range(self._dataset_combo.count()):
-                if self._dataset_combo.itemData(idx) == current:
-                    self._dataset_combo.setCurrentIndex(idx)
-                    break
+        for label, dataset_id in items:
+            self._dataset_combo.addItem(label, dataset_id)
+        idx = self._dataset_combo.findData(current) if current else -1
+        if idx >= 0:
+            self._dataset_combo.setCurrentIndex(idx)
 
-    def current_dataset_path(self) -> str | None:
+    def current_dataset_id(self) -> str | None:
         data = self._dataset_combo.currentData()
         return str(data) if data else None
 
     def set_saved_models(self, table: pd.DataFrame) -> None:
+        """One row per model; needs columns id, name, model, features, cv_accuracy,
+        test_accuracy, owner, access and owned (bool: may the user delete it)."""
         self._record_ids = []
+        self._record_owned = []
         self._models_table.setRowCount(len(table))
         for r_idx, (_, row) in enumerate(table.iterrows()):
-            rid = str(row["id"])
-            self._record_ids.append(rid)
+            self._record_ids.append(str(row["id"]))
+            self._record_owned.append(bool(row["owned"]))
             cv_val = f"{row['cv_accuracy']:.1%}" if pd.notna(row["cv_accuracy"]) else "-"
             test_val = f"{row['test_accuracy']:.1%}" if pd.notna(row["test_accuracy"]) else "-"
-            self._models_table.setItem(r_idx, 0, QTableWidgetItem(rid))
-            self._models_table.setItem(r_idx, 1, QTableWidgetItem(str(row["model"])))
-            self._models_table.setItem(r_idx, 2, QTableWidgetItem(str(row["features"])))
-            self._models_table.setItem(r_idx, 3, QTableWidgetItem(cv_val))
-            self._models_table.setItem(r_idx, 4, QTableWidgetItem(test_val))
+            cells = [row["name"], row["model"], row["features"], cv_val, test_val, row["owner"], row["access"]]
+            for c_idx, value in enumerate(cells):
+                self._models_table.setItem(r_idx, c_idx, QTableWidgetItem(str(value)))
         self._models_table.clearSelection()
         self._update_model_buttons()
 
     def _update_model_buttons(self) -> None:
+        row = self._models_table.currentRow()
         has_sel = self.selected_record_id() is not None
+        owned = has_sel and self._record_owned[row]
         self._reproduce_btn.setEnabled(has_sel and not self._busy)
-        self._delete_btn.setEnabled(has_sel and not self._busy)
+        self._delete_btn.setEnabled(owned and not self._busy)
 
     def selected_record_id(self) -> str | None:
         row = self._models_table.currentRow()
@@ -286,6 +290,7 @@ class TrainPage(QWidget):
         self._train_output.clear()
         self._eval_status.setText("Select a saved model (or train one) and click Test Model in PyBullet.")
         self._record_ids = []
+        self._record_owned = []
         self._models_table.setRowCount(0)
         self._update_model_buttons()
 
@@ -300,7 +305,7 @@ class TrainPage(QWidget):
 
     def _on_train(self) -> None:
         self.train_requested.emit({
-            "dataset_path": self.current_dataset_path(),
+            "dataset_id": self.current_dataset_id(),
             "model_name": self._model_combo.currentText(),
             "feature_set": self._feature_combo.currentText(),
             "per_pair": self._per_pair.isChecked(),
@@ -321,7 +326,7 @@ class TrainPage(QWidget):
     def _on_eval(self) -> None:
         self.evaluate_sim_requested.emit({
             "record_id": self.selected_record_id(),
-            "dataset_path": self.current_dataset_path(),
+            "dataset_id": self.current_dataset_id(),
             "gripper": self._eval_gripper.currentText(),
             "object": self._eval_object.currentText(),
             "n_grasps": int(self._eval_n.value()),

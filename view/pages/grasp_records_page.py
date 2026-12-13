@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
-import numpy as np
 import pandas as pd
-from PyQt6.QtCore import QAbstractTableModel, QModelIndex, Qt, pyqtSignal
+from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -20,52 +18,22 @@ from PyQt6.QtWidgets import (
 )
 
 from model.entities import GraspSummary
-
-
-class _DataFrameTableModel(QAbstractTableModel):
-    """Virtual table model over a pandas DataFrame (renders only visible cells)."""
-
-    def __init__(self, frame: pd.DataFrame | None = None) -> None:
-        super().__init__()
-        self._frame = frame if frame is not None else pd.DataFrame()
-
-    def set_frame(self, frame: pd.DataFrame) -> None:
-        self.beginResetModel()
-        self._frame = frame
-        self.endResetModel()
-
-    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
-        return 0 if parent.isValid() else len(self._frame)
-
-    def columnCount(self, parent: QModelIndex = QModelIndex()) -> int:
-        return 0 if parent.isValid() else len(self._frame.columns)
-
-    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
-        if not index.isValid() or role != Qt.ItemDataRole.DisplayRole:
-            return None
-        val = self._frame.iat[index.row(), index.column()]
-        if pd.isna(val):
-            return "-"
-        if isinstance(val, (float, np.floating)):
-            return f"{val:.4f}"
-        return str(val)
-
-    def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole):
-        if role != Qt.ItemDataRole.DisplayRole:
-            return None
-        if orientation == Qt.Orientation.Horizontal:
-            return str(self._frame.columns[section])
-        return str(section + 1)
+from view.widgets.dataframe_model import DataFrameTableModel
 
 
 class GraspRecordsPage(QWidget):
-    """Displays grasp CSV records with filters and import/export actions."""
+    """Displays one dataset's grasp rows with filters, import/export, and edit actions.
+
+    Buttons are enabled from the access level the controller passes in; the Model
+    layer still enforces every permission, so this is only a usability aid.
+    """
 
     dataset_changed = pyqtSignal(str)
     filter_changed = pyqtSignal(str, str, str)
     import_requested = pyqtSignal(str)
     export_requested = pyqtSignal(str)
-    delete_own_requested = pyqtSignal()
+    delete_rows_requested = pyqtSignal(list)
+    delete_dataset_requested = pyqtSignal(str)
     refresh_requested = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -83,26 +51,28 @@ class GraspRecordsPage(QWidget):
         top.addStretch(1)
 
         import_btn = QPushButton("Import CSV...")
-        import_btn.setAccessibleName("Import grasp records CSV")
-        import_btn.setToolTip("Append grasp rows from an external CSV file into your stored grasps")
+        import_btn.setAccessibleName("Import grasp records CSV as a new dataset")
+        import_btn.setToolTip("Create a new dataset you own from an external grasp CSV file")
         import_btn.clicked.connect(self._on_import)
         export_btn = QPushButton("Export Filtered CSV...")
         export_btn.setAccessibleName("Export filtered grasp records")
         export_btn.setToolTip("Save the currently filtered rows to a CSV file")
         export_btn.clicked.connect(self._on_export)
-        clear_btn = QPushButton("Delete My Generated Grasps")
-        clear_btn.setObjectName("dangerButton")
-        clear_btn.setAccessibleName("Delete your stored grasp records")
-        clear_btn.setToolTip("Remove your simulated/imported rows from storage/grasps.csv")
-        clear_btn.clicked.connect(self.delete_own_requested.emit)
+        self._delete_rows_btn = QPushButton("Delete Selected Rows")
+        self._delete_rows_btn.setAccessibleName("Delete selected grasp rows")
+        self._delete_rows_btn.setToolTip("Remove the selected rows from this dataset (needs 'Can edit' access)")
+        self._delete_rows_btn.clicked.connect(self._on_delete_rows)
+        self._delete_ds_btn = QPushButton("Delete Dataset")
+        self._delete_ds_btn.setObjectName("dangerButton")
+        self._delete_ds_btn.setAccessibleName("Delete this dataset")
+        self._delete_ds_btn.setToolTip("Permanently delete this dataset and all of its shares (owner only)")
+        self._delete_ds_btn.clicked.connect(self._on_delete_dataset)
         refresh_btn = QPushButton("Refresh")
         refresh_btn.setAccessibleName("Refresh grasp records")
-        refresh_btn.setToolTip("Reload available CSV datasets and table rows")
+        refresh_btn.setToolTip("Reload the datasets you can access and the table rows")
         refresh_btn.clicked.connect(self.refresh_requested.emit)
-        top.addWidget(import_btn)
-        top.addWidget(export_btn)
-        top.addWidget(clear_btn)
-        top.addWidget(refresh_btn)
+        for btn in (import_btn, export_btn, self._delete_rows_btn, self._delete_ds_btn, refresh_btn):
+            top.addWidget(btn)
         layout.addLayout(top)
 
         bar = QFrame()
@@ -112,9 +82,9 @@ class GraspRecordsPage(QWidget):
         b_layout.setSpacing(10)
 
         self._dataset_combo = QComboBox()
-        self._dataset_combo.setMinimumWidth(240)
+        self._dataset_combo.setMinimumWidth(260)
         self._dataset_combo.setAccessibleName("Select grasp dataset")
-        self._dataset_combo.setToolTip("Choose which grasp CSV file to browse")
+        self._dataset_combo.setToolTip("Choose which dataset to browse: your own, shared with you, or bundled")
         self._dataset_combo.currentIndexChanged.connect(self._emit_dataset)
 
         self._gripper_combo = QComboBox()
@@ -146,27 +116,43 @@ class GraspRecordsPage(QWidget):
         b_layout.addStretch(1)
         layout.addWidget(bar)
 
+        self._access_label = QLabel("")
+        self._access_label.setAccessibleName("Your access to this dataset")
+        self._access_label.setWordWrap(True)
+        layout.addWidget(self._access_label)
+
         self._summary_label = QLabel("No records loaded.")
         layout.addWidget(self._summary_label)
 
-        self._model = _DataFrameTableModel()
+        self._model = DataFrameTableModel()
         self._table = QTableView()
         self._table.setModel(self._model)
         self._table.setAlternatingRowColors(True)
+        self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self._table.setAccessibleName("Grasp rows")
         self._table.horizontalHeader().setDefaultSectionSize(110)
         layout.addWidget(self._table, stretch=1)
 
-    def set_datasets(self, paths: list[Path], selected: Path | None = None) -> None:
+        self.set_access("", can_edit=False, can_delete=False)
+
+    def set_datasets(self, items: list[tuple[str, str]], selected_id: str | None = None) -> None:
+        """`items` are (label, dataset_id) pairs."""
         self._block_signals = True
         self._dataset_combo.clear()
         selected_idx = 0
-        for idx, path in enumerate(paths):
-            self._dataset_combo.addItem(path.name, str(path))
-            if selected is not None and path.resolve() == selected.resolve():
+        for idx, (label, dataset_id) in enumerate(items):
+            self._dataset_combo.addItem(label, dataset_id)
+            if dataset_id == selected_id:
                 selected_idx = idx
-        if paths:
+        if items:
             self._dataset_combo.setCurrentIndex(selected_idx)
         self._block_signals = False
+
+    def set_access(self, text: str, can_edit: bool, can_delete: bool) -> None:
+        self._access_label.setText(text)
+        self._delete_rows_btn.setEnabled(can_edit)
+        self._delete_ds_btn.setEnabled(can_delete)
 
     def set_filter_options(self, grippers: tuple[str, ...], objects: tuple[str, ...]) -> None:
         self._block_signals = True
@@ -185,16 +171,20 @@ class GraspRecordsPage(QWidget):
         )
         self._model.set_frame(frame)
 
-    def current_dataset_path(self) -> str | None:
+    def current_dataset_id(self) -> str | None:
         data = self._dataset_combo.currentData()
         return str(data) if data else None
+
+    def selected_rows(self) -> list[int]:
+        """Displayed row numbers currently selected (the controller maps them to dataset rows)."""
+        return sorted({index.row() for index in self._table.selectionModel().selectedRows()})
 
     def _emit_dataset(self) -> None:
         if self._block_signals:
             return
-        path = self.current_dataset_path()
-        if path:
-            self.dataset_changed.emit(path)
+        dataset_id = self.current_dataset_id()
+        if dataset_id:
+            self.dataset_changed.emit(dataset_id)
 
     def _emit_filter(self) -> None:
         if self._block_signals:
@@ -204,6 +194,14 @@ class GraspRecordsPage(QWidget):
             self._object_combo.currentText(),
             self._outcome_combo.currentText(),
         )
+
+    def _on_delete_rows(self) -> None:
+        self.delete_rows_requested.emit(self.selected_rows())
+
+    def _on_delete_dataset(self) -> None:
+        dataset_id = self.current_dataset_id()
+        if dataset_id:
+            self.delete_dataset_requested.emit(dataset_id)
 
     def _on_import(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Import Grasp CSV", "", "CSV Files (*.csv)")
