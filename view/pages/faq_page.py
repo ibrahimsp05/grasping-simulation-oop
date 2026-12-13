@@ -29,9 +29,27 @@ class FaqPage(QWidget):
             "and routes predictions to the matching pair model automatically.",
         ),
         (
-            "Who can access my saved models?",
-            "Saved models are scoped to your username via FileModelStore. Other users cannot load "
-            "or delete your saved models.",
+            "Who can access my datasets and saved models?",
+            "Only you (and administrators), unless you share them. Bundled datasets are readable by everyone. "
+            "Open Sharing & Merge, select a dataset or model, pick a user and choose Read-only or Can edit.",
+        ),
+        (
+            "What do 'Read-only' and 'Can edit' allow?",
+            "Read-only: view rows, train on the data, load, plot, test and reproduce models, and use a "
+            "dataset as a merge source. Can edit: also add or delete grasp rows, rename, edit model notes, "
+            "and merge into the dataset. Only the owner can delete, share, or revoke access.",
+        ),
+        (
+            "How does merging datasets work?",
+            "Tick two or more datasets you can read on the Sharing & Merge page. The result is a new dataset you "
+            "own (or is added to one you can edit). Originals are never changed. Duplicate grasps can be dropped "
+            "and classes rebalanced per gripper/object pair; a source_dataset column records where rows came from.",
+        ),
+        (
+            "What does the Audit Log record?",
+            "Every sign-in, simulation, import, export, training run, share, revoke, merge and deletion, plus any "
+            "attempt that was refused for lack of permission (shown as DENIED). You see your own actions and "
+            "everything done to datasets and models you own; administrators see everything.",
         ),
         (
             "Why is balanced accuracy reported during live simulation testing?",

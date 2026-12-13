@@ -6,14 +6,19 @@ grasping-simulation-oop/
 ├── LICENSE
 │
 ├── model/                               # Model layer (NO PyQt or matplotlib imports)
-│   ├── entities.py                      # Dataclasses: User, GraspSummary, LogEntry
-│   ├── exceptions.py                    # AppError, AuthError, PermissionDeniedError, ValidationError, DatabaseError, InsufficientDataError
-│   ├── auth_service.py                  # PBKDF2-SHA256 password hashing, login, admin bootstrap, RBAC
-│   ├── grasp_service.py                 # Dataset discovery, loading, per-user ownership, filtering, CSV import/export
+│   ├── entities.py                      # Dataclasses/enums: User, LogEntry, GraspSummary, Permission, ResourceType, DatasetInfo, Share, MergeResult
+│   ├── app_services.py                  # build_services(): wires every repository and service (used by main.py and tests)
+│   ├── exceptions.py                    # AppError, AuthError, PermissionDeniedError, ValidationError, DatabaseError, NotFoundError, InsufficientDataError
+│   ├── auth_service.py                  # PBKDF2-SHA256 password hashing, login, admin bootstrap, RBAC, share targets
+│   ├── sharing_service.py               # ResourceProvider ABC (+ dataset/model providers), SharingService: permissions, share/revoke
+│   ├── dataset_service.py               # Owned datasets: permission-checked CRUD, merge, legacy grasps.csv migration
+│   ├── model_service.py                 # Permission-checked save/list/load/rename/notes/delete of trained models
+│   ├── audit_service.py                 # Audit log queries with per-user visibility, filter options, CSV export
+│   ├── grasp_service.py                 # Saving simulation rows / CSV import into datasets, export, filtering, summaries
 │   ├── report_service.py                # Summary report generation, per-user persistence, activity logs, .txt export
 │   ├── scoring_service.py               # Analytic (antipodal / Ferrari-Canny) vs learned vs hybrid scoring comparison
 │   ├── persistence/
-│   │   └── database.py                  # Pandas-backed CSV database with atomic writes + User/Grasp/Log/Report repos
+│   │   └── database.py                  # CSV database (atomic writes), CsvRepository base + User/Dataset/Share/Log/Report repos
 │   ├── simulation/                      # PyBullet grasping simulation (OOP facade + components)
 │   │   ├── config.py                    # Simulation timing and physics constants (lift height, hold time = 3 s)
 │   │   ├── environment.py               # SimulationEnvironment: connect (DIRECT/GUI), gravity, plane, reset
@@ -39,7 +44,7 @@ grasping-simulation-oop/
 │       ├── dataset.py                   # GraspDataset: validate, balance per pair, stratified split, fingerprint
 │       ├── classifiers.py               # GraspPredictor ABC, 5 classifiers (LogReg/SVM/RF/KNN/MLP), PerPairClassifier, ThresholdedPredictor, registry
 │       ├── classifier_service.py        # ModelTrainer: grid search with stratified cross-validation
-│       ├── model_store.py               # ModelStore ABC + FileModelStore (per-user joblib models + JSON index)
+│       ├── model_store.py               # ModelStore ABC + FileModelStore (joblib models + JSON index, names/notes)
 │       ├── evaluation.py                # Metrics and plot data (confusion, ROC, PR, calibration, learning curve)
 │       ├── experiments.py               # Feature-set comparison and leave-one-out generalisation test
 │       ├── grasp_quality.py             # Analytic antipodal check and Ferrari-Canny quality metric
@@ -58,22 +63,28 @@ grasping-simulation-oop/
 │   │   ├── admin_setup_dialog.py        # First-run modal dialog to create the initial administrator
 │   │   ├── dashboard_page.py            # Dataset/model stat cards, quick actions, latest activity
 │   │   ├── simulate_page.py             # PyBullet grasp collection controls, progress bar, 3D preview
-│   │   ├── grasp_records_page.py        # Virtualized DataFrame table, filters, CSV import/export, delete own
-│   │   ├── train_page.py                # ML training, per-user saved models, reproduce, live PyBullet testing
+│   │   ├── grasp_records_page.py        # Dataset browser: filters, access label, CSV import/export, delete rows/dataset
+│   │   ├── train_page.py                # ML training, own + shared saved models, reproduce, live PyBullet testing
 │   │   ├── results_page.py              # 3D grasps, confusion, ROC/PR, calibration, learning curve, generalisation, physics
-│   │   ├── reports_page.py              # Summary reports (save/view/delete/export) and activity log table
+│   │   ├── sharing_page.py              # Sharing & Merge: share/revoke, rename, model notes, merge datasets
+│   │   ├── reports_page.py              # Summary reports (save/view/delete/export), link to the audit log
+│   │   ├── audit_log_page.py            # Filterable audit trail (user, action, resource, outcome, dates, search), CSV export
 │   │   ├── users_page.py                # Admin-only user management (create, toggle role/status, delete)
 │   │   ├── about_page.py                # Project overview and team credits
 │   │   └── faq_page.py                  # Frequently Asked Questions
 │   └── widgets/
 │       ├── plot_canvas.py               # Reusable FigureCanvasQTAgg + NavigationToolbar2QT widget
+│       ├── dataframe_model.py           # Virtual QAbstractTableModel over a DataFrame (records and audit tables)
 │       └── evaluation_plots.py          # Pure matplotlib Figure builders from model evaluation dataclasses
 │
 ├── controller/                          # Controller layer (mediates Model and View, runs QThread workers)
 │   ├── app_controller.py                # Navigation, active user session, RBAC, dashboard, admin user actions
-│   ├── simulation_controller.py         # Background PyBullet collection and Grasp Records filtering/IO
+│   ├── simulation_controller.py         # Background PyBullet collection into datasets, Grasp Records filtering/IO
 │   ├── training_controller.py           # Async ML training, model store, live testing, plots, generalisation, physics
-│   ├── report_controller.py             # Summary reports and activity log coordination
+│   ├── report_controller.py             # Summary reports
+│   ├── sharing_controller.py            # Sharing & Merge page actions
+│   ├── audit_controller.py              # Audit Log filters and export
+│   ├── formatting.py                    # Dataset/owner display labels shared by controllers
 │   └── workers.py                       # QThread FunctionWorker and WorkerManager
 │
 ├── assets/urdf/grippers/                # Gripper URDF and mesh assets
@@ -101,7 +112,7 @@ grasping-simulation-oop/
 │   ├── ml.md                            # How the GUI trains, saves, tests and plots models
 │   └── grasps_all_pairs.png             # Grasp approach plot for all pairs
 │
-├── storage/                             # Runtime CSV storage (users, grasps, reports, activity_log) & saved models (gitignored)
+├── storage/                             # Runtime CSVs (users, datasets/, datasets, shares, reports, activity_log) & models (gitignored)
 │
 └── sandbox/                             # Scratch scripts for experimentation
     ├── pybullet/                        # Exploration scripts 01-07 + common.py + sandbox_grasps.csv
