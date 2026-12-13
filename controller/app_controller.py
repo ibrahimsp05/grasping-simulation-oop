@@ -4,20 +4,27 @@ from __future__ import annotations
 
 from PyQt6.QtCore import QObject
 
+from controller.audit_controller import AuditController
 from controller.report_controller import ReportController
+from controller.sharing_controller import SharingController
 from controller.simulation_controller import SimulationController
 from controller.training_controller import TrainingController
 from controller.workers import WorkerManager
+from model.audit_service import AuditService
 from model.auth_service import AuthService
+from model.dataset_service import DatasetService
 from model.entities import User
 from model.exceptions import AppError
 from model.grasp_service import GraspService
-from model.ml import FEATURE_SETS, MODEL_REGISTRY, FileModelStore
+from model.ml import FEATURE_SETS, MODEL_REGISTRY
+from model.model_service import ModelService
 from model.persistence.database import ActivityLogRepository
 from model.report_service import ReportService
+from model.sharing_service import SharingService
 from model.simulation import SimulationService
 from view.main_window import MainWindow
 from view.pages.about_page import AboutPage
+from view.pages.audit_log_page import AuditLogPage
 from view.pages.dashboard_page import DashboardPage
 from view.pages.faq_page import FaqPage
 from view.pages.grasp_records_page import GraspRecordsPage
@@ -25,6 +32,7 @@ from view.pages.login_page import LoginPage
 from view.pages.main_menu_page import MainMenuPage
 from view.pages.reports_page import ReportsPage
 from view.pages.results_page import ResultsPage
+from view.pages.sharing_page import SharingPage
 from view.pages.simulate_page import SimulatePage
 from view.pages.train_page import TrainPage
 from view.pages.users_page import UsersPage
@@ -40,8 +48,11 @@ class AppController(QObject):
         window: MainWindow,
         auth: AuthService,
         grasps: GraspService,
+        datasets: DatasetService,
+        models: ModelService,
+        sharing: SharingService,
+        audit: AuditService,
         sim_service: SimulationService,
-        model_store: FileModelStore,
         reports: ReportService,
         logs: ActivityLogRepository,
     ) -> None:
@@ -49,8 +60,9 @@ class AppController(QObject):
         self._window = window
         self._auth = auth
         self._grasps = grasps
+        self._datasets = datasets
+        self._models = models
         self._sim_service = sim_service
-        self._model_store = model_store
         self._reports = reports
         self._logs = logs
 
@@ -73,7 +85,9 @@ class AppController(QObject):
             SimulationService.available_objects(),
         )
         self._results_page = ResultsPage(sorted(MODEL_REGISTRY))
+        self._sharing_page = SharingPage()
         self._reports_page = ReportsPage()
+        self._audit_page = AuditLogPage()
         self._users_page = UsersPage()
         self._about_page = AboutPage()
         self._faq_page = FaqPage()
@@ -86,7 +100,9 @@ class AppController(QObject):
             ("records", self._records_page),
             ("train", self._train_page),
             ("results", self._results_page),
+            ("sharing", self._sharing_page),
             ("reports", self._reports_page),
+            ("audit", self._audit_page),
             ("users", self._users_page),
             ("about", self._about_page),
             ("faq", self._faq_page),
@@ -100,6 +116,7 @@ class AppController(QObject):
             records_page=self._records_page,
             sim_service=self._sim_service,
             grasp_service=self._grasps,
+            dataset_service=self._datasets,
             workers=self._workers,
             get_user=self.current_user,
             on_data_updated=self._on_data_updated,
@@ -108,9 +125,9 @@ class AppController(QObject):
             window=self._window,
             train_page=self._train_page,
             results_page=self._results_page,
-            grasp_service=self._grasps,
+            dataset_service=self._datasets,
             sim_service=self._sim_service,
-            model_store=self._model_store,
+            model_service=self._models,
             logs=self._logs,
             workers=self._workers,
             get_user=self.current_user,
@@ -120,6 +137,22 @@ class AppController(QObject):
             window=self._window,
             reports_page=self._reports_page,
             report_service=self._reports,
+            get_user=self.current_user,
+        )
+        self._sharing_controller = SharingController(
+            window=self._window,
+            page=self._sharing_page,
+            auth=self._auth,
+            sharing=sharing,
+            datasets=self._datasets,
+            models=self._models,
+            get_user=self.current_user,
+            on_data_updated=self._on_data_updated,
+        )
+        self._audit_controller = AuditController(
+            window=self._window,
+            page=self._audit_page,
+            audit=audit,
             get_user=self.current_user,
         )
 
@@ -147,6 +180,7 @@ class AppController(QObject):
 
         self._dashboard.navigate_requested.connect(self.navigate)
         self._dashboard.refresh_requested.connect(self._refresh_dashboard)
+        self._reports_page.open_audit_requested.connect(lambda: self.navigate("audit"))
 
         self._users_page.refresh_requested.connect(self._refresh_users)
         self._users_page.create_user_requested.connect(self._admin_create_user)
@@ -169,6 +203,8 @@ class AppController(QObject):
 
         if key == "dashboard":
             self._refresh_dashboard()
+        elif key == "simulate":
+            self._sim_controller.refresh_targets()
         elif key == "records":
             self._sim_controller.refresh_records()
         elif key == "train":
@@ -176,8 +212,12 @@ class AppController(QObject):
         elif key == "results":
             self._train_controller.refresh()
             self._train_controller.refresh_plots()
+        elif key == "sharing":
+            self._sharing_controller.refresh()
         elif key == "reports":
             self._report_controller.refresh()
+        elif key == "audit":
+            self._audit_controller.refresh()
         elif key == "users":
             self._refresh_users()
 
@@ -212,6 +252,7 @@ class AppController(QObject):
 
     # dashboard & users
     def _on_data_updated(self) -> None:
+        self._sim_controller.mark_records_dirty()
         self._refresh_dashboard()
         self._train_controller.refresh()
 
@@ -219,9 +260,9 @@ class AppController(QObject):
         if self._current_user is None:
             return
         try:
-            frame = self._grasps.load_dataset(actor=self._current_user)
+            frame = self._datasets.combined_rows(self._current_user)
             summary = self._grasps.summarize(frame)
-            model_count = len(self._model_store.list_for(self._current_user.username))
+            model_count = len(self._models.list_accessible(self._current_user))
             logs = self._reports.recent_activity(self._current_user, limit=1)
             last_act = (
                 f"[{logs.iloc[0]['timestamp']}] {logs.iloc[0]['action']} - {logs.iloc[0]['details']}"
