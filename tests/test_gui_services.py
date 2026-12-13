@@ -5,36 +5,11 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from model.auth_service import AuthService
 from model.exceptions import AuthError, PermissionDeniedError, ValidationError
-from model.grasp_service import GraspService
-from model.ml import FileModelStore
-from model.persistence import (
-    ActivityLogRepository,
-    CsvDatabase,
-    GraspRepository,
-    ReportRepository,
-    UserRepository,
-)
-from model.report_service import ReportService
 
 
-@pytest.fixture
-def services(tmp_path):
-    db = CsvDatabase(tmp_path)
-    users = UserRepository(db)
-    grasps_repo = GraspRepository(db)
-    logs = ActivityLogRepository(db)
-    reports_repo = ReportRepository(db)
-    auth = AuthService(users, logs)
-    grasps = GraspService(grasps_repo, logs, default_dataset_path=tmp_path / "missing_default.csv")
-    store = FileModelStore(tmp_path / "models")
-    reports = ReportService(grasps, logs, users, reports_repo, store)
-    return auth, grasps, reports, logs
-
-
-def test_admin_setup_login_and_rbac(services):
-    auth, _, _, _ = services
+def test_admin_setup_login_and_rbac(app):
+    auth = app.auth
     assert auth.needs_admin_setup() is True
 
     admin = auth.setup_admin("admin", "secret123")
@@ -67,58 +42,66 @@ def test_admin_setup_login_and_rbac(services):
     assert len(auth.list_users(admin)) == 1
 
 
-def test_grasp_ownership_filtering_and_deletion(services, tmp_path):
-    auth, grasps, _, _ = services
-    admin = auth.setup_admin("admin", "secret123")
-    alice = auth.register_user("alice", "pass1234", role="user")
-    bob = auth.register_user("bob", "pass1234", role="user")
+def test_reserved_usernames_cannot_be_registered(app):
+    with pytest.raises(ValidationError):
+        app.auth.register_user("System", "pass1234")
 
-    grasps.append_simulation_results(
+
+def test_grasp_ownership_filtering_and_deletion(app, people, tmp_path):
+    alice, bob, admin = people.alice, people.bob, people.admin
+    a_ds = app.grasps.save_simulation_results(
         pd.DataFrame([
             {"gripper": "robotiq", "object": "cube", "success": 1},
             {"gripper": "robotiq", "object": "cylinder", "success": 0},
         ]),
-        alice.username,
+        alice,
+        new_name="alice run",
     )
-    grasps.append_simulation_results(
+    b_ds = app.grasps.save_simulation_results(
         pd.DataFrame([{"gripper": "sdh", "object": "cube", "success": 1}]),
-        bob.username,
+        bob,
+        new_name="bob run",
     )
 
-    alice_rows = grasps.load_dataset(grasps.user_grasps_path, actor=alice)
-    bob_rows = grasps.load_dataset(grasps.user_grasps_path, actor=bob)
-    admin_rows = grasps.load_dataset(grasps.user_grasps_path, actor=admin)
-
+    alice_rows = app.datasets.load(alice, a_ds.dataset_id)
     assert len(alice_rows) == 2 and set(alice_rows["created_by"]) == {"alice"}
-    assert len(bob_rows) == 1 and set(bob_rows["created_by"]) == {"bob"}
-    assert len(admin_rows) == 3
+    assert [d.dataset_id for d, _ in app.datasets.list_accessible(alice)] == [a_ds.dataset_id]
+    assert len(app.datasets.list_accessible(admin)) == 2
 
-    filtered = grasps.filter_grasps(alice_rows, gripper="robotiq", outcome="Success")
+    # Ownership: Bob cannot read Alice's dataset without a share
+    with pytest.raises(PermissionDeniedError):
+        app.datasets.load(bob, a_ds.dataset_id)
+
+    filtered = app.grasps.filter_grasps(alice_rows, gripper="robotiq", outcome="Success")
     assert len(filtered) == 1
 
-    # Alice deletes only her own grasps; Bob's remain intact
-    assert grasps.delete_own_grasps(alice) == 2
-    assert len(grasps.load_dataset(grasps.user_grasps_path, actor=alice)) == 0
-    assert len(grasps.load_dataset(grasps.user_grasps_path, actor=bob)) == 1
+    # Appending to your own dataset keeps one dataset, not two
+    app.grasps.save_simulation_results(
+        pd.DataFrame([{"gripper": "robotiq", "object": "cube", "success": 0}]), alice, dataset_id=a_ds.dataset_id
+    )
+    assert app.dataset_repo.find(a_ds.dataset_id).row_count == 3
+
+    # Alice deletes only her own dataset; Bob's remains intact
+    app.datasets.delete_dataset(alice, a_ds.dataset_id)
+    assert app.datasets.list_accessible(alice) == []
+    assert len(app.datasets.load(bob, b_ds.dataset_id)) == 1
 
     out_csv = tmp_path / "exported.csv"
-    grasps.export_csv(filtered, out_csv, alice.username)
+    app.grasps.export_csv(filtered, out_csv, alice)
     assert len(pd.read_csv(out_csv)) == 1
 
 
-def test_report_persistence_ownership_and_export(services, tmp_path):
-    auth, grasps, reports, _ = services
-    admin = auth.setup_admin("admin", "secret123")
-    alice = auth.register_user("alice", "pass1234", role="user")
-    bob = auth.register_user("bob", "pass1234", role="user")
+def test_report_persistence_ownership_and_export(app, people, tmp_path):
+    admin, alice, bob = people.admin, people.alice, people.bob
+    reports = app.reports
 
-    grasps.append_simulation_results(
-        pd.DataFrame([{"gripper": "robotiq", "object": "cube", "success": 1}]),
-        alice.username,
+    app.grasps.save_simulation_results(
+        pd.DataFrame([{"gripper": "robotiq", "object": "cube", "success": 1}]), alice, new_name="a"
     )
 
     rep_a = reports.generate_and_save_report(alice)
     rep_b = reports.generate_and_save_report(bob)
+    assert "Total rows:   1" in rep_a["content"]
 
     assert len(reports.list_reports(alice)) == 1
     assert len(reports.list_reports(bob)) == 1
