@@ -314,11 +314,11 @@ Every file is described in [`project-structure.txt`](project-structure.txt).
 
 ## Team and workload
 
-The work was split into three teams, each owning one part of the code:
+The work was split into four people, each owning one part of the code:
 
 - **Bo Wen Cheong**: the PyBullet simulation (`model/simulation`): the two Moodle grippers, the objects, the sampler, grasp execution, the dataset and its 33 tests.
 - **Krishnan Adaikkappan**: the classifier (`model/ml`): training, evaluation, model storage, its tests and the Model side of additional features 1 to 3.
 - **Timeo Ayme**: the PyQt6 GUI and controllers, with login, user roles, CSV storage, themes and background workers.
-- **Ibrahim Syawwal Sofian**: the repository and its MVC folder layout, the first PyBullet prototypes, and additional feature 4 (sharing with permissions and an audit log).
+- **Ibrahim Syawwal Sofian**: initialised the repository and its MVC folder layout, the first PyBullet prototypes, created (`sandbox`) for individual parts testing and additional feature 4 (sharing with permissions and an audit log).
 
-We used one GitHub repository with one branch per feature. Work reached `main` through 13 pull requests between 17 November and 14 December 2026. A shared `project-structure.txt` described where every file belongs, and `docs/ml.md` explained the ML interface to the GUI team, so the teams could work in parallel.
+We used one GitHub repository with one branch per feature. Work reached `main` through 13 pull requests between 17 November and 14 December 2026. A shared `project-structure.txt` described where every file belongs for more organised workflow, and `docs/ml.md` explained the ML interface to the GUI team, so the teams could work in parallel.
