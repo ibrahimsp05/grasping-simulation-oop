@@ -51,7 +51,7 @@ class MainMenuPage(QWidget):
         row = QHBoxLayout()
         about_btn = QPushButton("About Project")
         about_btn.clicked.connect(self.about_clicked.emit)
-        faq_btn = QPushButton("FAQ & Help")
+        faq_btn = QPushButton("FAQ && Help")
         faq_btn.clicked.connect(self.faq_clicked.emit)
         row.addWidget(about_btn)
         row.addWidget(faq_btn)

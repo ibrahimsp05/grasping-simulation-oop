@@ -39,7 +39,7 @@ class ReportsPage(QWidget):
         top = QHBoxLayout()
         title = QLabel("Reports")
         title.setObjectName("pageTitle")
-        gen_btn = QPushButton("Generate & Save Report")
+        gen_btn = QPushButton("Generate && Save Report")
         gen_btn.setObjectName("primaryButton")
         gen_btn.setAccessibleName("Generate and save summary report")
         gen_btn.setToolTip("Create a snapshot summary report of datasets, models, and activity and save it to your account")

@@ -77,7 +77,8 @@ class MainWindow(QMainWindow):
         side_layout.addSpacing(8)
 
         for key, label, _ in self.NAV_ITEMS:
-            btn = QPushButton(label)
+            # "&&" shows a literal "&"; a single "&" is read as a shortcut marker.
+            btn = QPushButton(label.replace("&", "&&"))
             btn.setObjectName("navButton")
             btn.setCheckable(True)
             btn.setAccessibleName(f"Navigate to {label}")
