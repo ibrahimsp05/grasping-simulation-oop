@@ -1,4 +1,4 @@
-"""Controller for ML training, FileModelStore, live testing, and all evaluation/bonus views."""
+"""Controller for ML training, saved (own and shared) models, live testing, and all evaluation/bonus views."""
 
 from __future__ import annotations
 
@@ -7,16 +7,15 @@ from typing import Any, Callable
 import pandas as pd
 from PyQt6.QtCore import QObject
 
+from controller.formatting import dataset_choices, owner_text
 from controller.workers import WorkerManager
-from model.entities import User
+from model.dataset_service import DatasetService
+from model.entities import Permission, User
 from model.exceptions import AppError
-from model.grasp_service import GraspService
 from model.ml import (
     FEATURE_SETS,
-    FileModelStore,
     GraspClassifier,
     GraspDataset,
-    ModelAccessError,
     TrainingRun,
     compare_records,
     create_model,
@@ -26,6 +25,7 @@ from model.ml import (
     run_training,
 )
 from model.ml.evaluation import classification_metrics
+from model.model_service import ModelService
 from model.persistence.database import ActivityLogRepository
 from model.scoring_service import compare_scorers
 from model.simulation import PLANNED_POSE_FEATURES_6D, PLANNED_POSE_FEATURES_7D, SimulationService
@@ -45,9 +45,9 @@ class TrainingController(QObject):
         window: MainWindow,
         train_page: TrainPage,
         results_page: ResultsPage,
-        grasp_service: GraspService,
+        dataset_service: DatasetService,
         sim_service: SimulationService,
-        model_store: FileModelStore,
+        model_service: ModelService,
         logs: ActivityLogRepository,
         workers: WorkerManager,
         get_user: Callable[[], User | None],
@@ -57,9 +57,9 @@ class TrainingController(QObject):
         self._window = window
         self._train_page = train_page
         self._results_page = results_page
-        self._grasp_service = grasp_service
+        self._datasets = dataset_service
         self._sim_service = sim_service
-        self._store = model_store
+        self._models = model_service
         self._logs = logs
         self._workers = workers
         self._get_user = get_user
@@ -106,18 +106,40 @@ class TrainingController(QObject):
         self._train_page.reset_session()
         self._results_page.reset_session()
 
-    def refresh(self) -> None:
-        datasets = self._grasp_service.training_datasets()
-        self._train_page.set_datasets(datasets)
-        user = self._get_user()
-        if user is None:
-            return
-        records = self._store.list_for(user.username)
+    def _load_frame(self, dataset_id: str | None, user: User | None, audit: bool = True) -> pd.DataFrame:
+        """Rows of a dataset the user can read (empty frame when no dataset is chosen)."""
+        if not dataset_id or user is None:
+            return pd.DataFrame()
+        return self._datasets.load(user, dataset_id, audit=audit)
+
+    def _model_table(self, items: list[tuple[Any, Permission]], user: User) -> pd.DataFrame:
+        records = [record for record, _ in items]
         table = compare_records(records) if records else pd.DataFrame(
             columns=["id", "model", "features", "per_pair", "seed", "cv", "cv_accuracy", "test_accuracy", "dataset"]
         )
+        if records:
+            table.insert(1, "name", [r.label for r in records])
+            table["owner"] = [owner_text(r.owner, user) for r in records]
+            table["access"] = [level.label for _, level in items]
+            table["owned"] = [level == Permission.OWNER for _, level in items]
+        else:
+            table = table.assign(name=[], owner=[], access=[], owned=[])
+        return table
+
+    def refresh(self) -> None:
+        user = self._get_user()
+        if user is None:
+            return
+        try:
+            self._train_page.set_datasets(dataset_choices(self._datasets.list_accessible(user), user))
+            items = self._models.list_accessible(user)
+        except AppError as exc:
+            self._window.show_error(str(exc))
+            return
+        records = [record for record, _ in items]
+        table = self._model_table(items, user)
         self._train_page.set_saved_models(table)
-        self._results_page.set_comparison_table(table)
+        self._results_page.set_comparison_table(table.drop(columns=["owned"], errors="ignore"))
 
         # Auto-load the newest saved model after app restart if nothing is active yet
         if self._last_model is None and records:
@@ -128,17 +150,15 @@ class TrainingController(QObject):
             combo_items.append((f"Unsaved: {self._last_run.model_name}", "__unsaved__"))
         for rec in records:
             acc = f"{rec.test_accuracy:.1%}" if rec.test_accuracy is not None else "-"
-            combo_items.append((f"{rec.record_id} ({rec.model_name}, {acc})", rec.record_id))
+            combo_items.append((f"{rec.label} ({rec.model_name}, {acc}, {owner_text(rec.owner, user)})",
+                                rec.record_id))
         selected = self._active_record_id or ("__unsaved__" if combo_items else None)
         self._results_page.set_available_models(combo_items, selected)
 
     def _load_saved_record(self, record_id: str, user: User) -> bool:
-        records = [r for r in self._store.list_for(user.username) if r.record_id == record_id]
-        if not records:
-            return False
-        record = records[0]
         try:
-            model = self._store.load(record_id, user.username)
+            record, _ = self._models.get(user, record_id)
+            model = self._models.load(user, record_id)
         except Exception:
             return False
         run_dict = (record.details or {}).get("run")
@@ -162,9 +182,9 @@ class TrainingController(QObject):
         target_fp = getattr(record, "dataset_fingerprint", "") or ""
         feature_set = FEATURE_SETS.get(run.feature_set)
         if target_fp and feature_set is not None:
-            for path in self._grasp_service.available_datasets():
+            for info, _ in self._datasets.list_accessible(user):
                 try:
-                    candidate = self._grasp_service.load_dataset(path, actor=user)
+                    candidate = self._load_frame(info.dataset_id, user, audit=False)
                     if candidate.empty:
                         continue
                     fp = GraspDataset(candidate, feature_set, run.pose).balanced(seed=run.seed).fingerprint()
@@ -173,14 +193,11 @@ class TrainingController(QObject):
                 except Exception:
                     continue
 
-        for fallback_path in (None, self._train_page.current_dataset_path()):
-            try:
-                frame = self._grasp_service.load_dataset(fallback_path, actor=user)
-                if not frame.empty:
-                    return frame
-            except AppError:
-                continue
-        return None
+        try:
+            frame = self._load_frame(self._train_page.current_dataset_id(), user, audit=False)
+            return frame if not frame.empty else None
+        except AppError:
+            return None
 
     def _on_results_model_selected(self, record_id: str) -> None:
         if record_id == "__unsaved__":
@@ -193,12 +210,12 @@ class TrainingController(QObject):
 
     # training
     def _start_training(self, params: dict) -> None:
-        dataset_path = params.get("dataset_path")
-        if not dataset_path:
+        dataset_id = params.get("dataset_id")
+        if not dataset_id:
             self._window.show_error("No training dataset is available.", "Dataset Error")
             return
         try:
-            frame = self._grasp_service.load_dataset(dataset_path, actor=self._get_user())
+            frame = self._load_frame(dataset_id, self._get_user())
         except AppError as exc:
             self._window.show_error(str(exc), "Dataset Error")
             return
@@ -270,13 +287,12 @@ class TrainingController(QObject):
         if user is None or self._last_model is None or self._last_result is None:
             return
         try:
-            record = self._store.save(self._last_model, self._last_result, owner=user.username)
+            record = self._models.save(user, self._last_model, self._last_result)
         except Exception as exc:
             self._window.show_error(str(exc), "Save Model Error")
             return
         self._active_record_id = record.record_id
         self._train_page.set_can_save(False)
-        self._logs.log(user.username, "save_model", f"Saved model '{record.record_id}' ({record.model_name}).")
         self._window.show_info(f"Saved model as '{record.record_id}'.")
         self.refresh()
         if self._on_models_updated:
@@ -289,11 +305,10 @@ class TrainingController(QObject):
         if not self._window.confirm(f"Delete saved model '{record_id}'?", "Delete Model"):
             return
         try:
-            self._store.delete(record_id, user.username)
-        except (ModelAccessError, Exception) as exc:
+            self._models.delete(user, record_id)
+        except AppError as exc:
             self._window.show_error(str(exc), "Delete Error")
             return
-        self._logs.log(user.username, "delete_model", f"Deleted model '{record_id}'.")
         if self._active_record_id == record_id:
             self._last_model = None
             self._last_result = None
@@ -311,17 +326,13 @@ class TrainingController(QObject):
         user = self._get_user()
         if user is None:
             return
-        records = [r for r in self._store.list_for(user.username) if r.record_id == record_id]
-        if not records:
-            self._window.show_error(f"Model '{record_id}' not found.")
-            return
-        record = records[0]
-        dataset_path = self._train_page.current_dataset_path()
-        if not dataset_path:
+        dataset_id = self._train_page.current_dataset_id()
+        if not dataset_id:
             self._window.show_error("No training dataset is available.", "Dataset Error")
             return
         try:
-            frame = self._grasp_service.load_dataset(dataset_path, actor=user)
+            record, _ = self._models.get(user, record_id)
+            frame = self._load_frame(dataset_id, user)
         except AppError as exc:
             self._window.show_error(str(exc))
             return
@@ -356,14 +367,13 @@ class TrainingController(QObject):
         record_id = params.get("record_id")
         feature_set_key: str | None = None
         if record_id:
-            records = [r for r in self._store.list_for(user.username) if r.record_id == record_id]
-            if records:
-                run_dict = (records[0].details or {}).get("run") or {}
-                feature_set_key = run_dict.get("feature_set") or str(records[0].feature_set).removesuffix(
+            try:
+                record, _ = self._models.get(user, record_id)
+                run_dict = (record.details or {}).get("run") or {}
+                feature_set_key = run_dict.get("feature_set") or str(record.feature_set).removesuffix(
                     " (planned pose)"
                 )
-            try:
-                model = self._store.load(record_id, user.username)
+                model = self._models.load(user, record_id)
             except Exception as exc:
                 self._window.show_error(str(exc), "Load Model Error")
                 return
@@ -389,7 +399,7 @@ class TrainingController(QObject):
             return
 
         try:
-            frame = self._grasp_service.load_dataset(params.get("dataset_path"), actor=user)
+            frame = self._load_frame(params.get("dataset_id"), user)
         except AppError as exc:
             self._window.show_error(str(exc))
             return
@@ -447,8 +457,8 @@ class TrainingController(QObject):
         request_id = self._plots_request_id
 
         try:
-            frame = self._last_frame if self._last_frame is not None else self._grasp_service.load_dataset(
-                self._train_page.current_dataset_path(), actor=self._get_user()
+            frame = self._last_frame if self._last_frame is not None else self._load_frame(
+                self._train_page.current_dataset_id(), self._get_user(), audit=False
             )
         except AppError as exc:
             self._results_page.clear_grasp_plot(f"Unable to load dataset: {exc}")
@@ -568,12 +578,12 @@ class TrainingController(QObject):
                 self._ensure_learning_curve()
 
     def _run_generalisation(self, holdout_by: str, model_choice: str) -> None:
-        dataset_path = self._train_page.current_dataset_path()
-        if not dataset_path:
+        dataset_id = self._train_page.current_dataset_id()
+        if not dataset_id:
             self._window.show_error("No training dataset is available.", "Dataset Error")
             return
         try:
-            frame = self._grasp_service.load_dataset(dataset_path, actor=self._get_user())
+            frame = self._load_frame(dataset_id, self._get_user())
         except AppError as exc:
             self._window.show_error(str(exc))
             return

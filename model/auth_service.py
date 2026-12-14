@@ -7,10 +7,10 @@ import hmac
 import re
 import secrets
 
-from config import MIN_PASSWORD_LENGTH, MIN_USERNAME_LENGTH, VALID_ROLES
+from config import MIN_PASSWORD_LENGTH, MIN_USERNAME_LENGTH, RESERVED_USERNAMES, VALID_ROLES
 from model.entities import User
 from model.exceptions import AuthError, PermissionDeniedError, ValidationError
-from model.persistence.database import ActivityLogRepository, UserRepository, utc_now_iso
+from model.persistence.database import ActivityLogRepository, ShareRepository, UserRepository, utc_now_iso
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 PBKDF2_ITERATIONS = 120_000
@@ -39,9 +39,15 @@ def verify_password(password: str, stored_hash: str) -> bool:
 class AuthService:
     """Manages user registration, login, admin bootstrap, and user administration."""
 
-    def __init__(self, users: UserRepository, logs: ActivityLogRepository) -> None:
+    def __init__(
+        self,
+        users: UserRepository,
+        logs: ActivityLogRepository,
+        shares: ShareRepository | None = None,
+    ) -> None:
         self._users = users
         self._logs = logs
+        self._shares = shares
 
     # validation
     @staticmethod
@@ -51,6 +57,8 @@ class AuthService:
             raise ValidationError(f"Username must be at least {MIN_USERNAME_LENGTH} characters.")
         if not USERNAME_RE.match(clean):
             raise ValidationError("Username may only contain letters, digits, '.', '_', or '-'.")
+        if clean.lower() in RESERVED_USERNAMES:
+            raise ValidationError(f"'{clean}' is reserved by the system; choose another username.")
         return clean
 
     @staticmethod
@@ -132,6 +140,15 @@ class AuthService:
         if user is not None:
             self._logs.log(user.username, "logout", "Logged out.")
 
+    def list_share_targets(self, actor: User | None) -> list[str]:
+        """Usernames of other active accounts, for picking who to share with (no hashes exposed)."""
+        if actor is None:
+            raise PermissionDeniedError("Please sign in first.")
+        return sorted(
+            (u.username for u in self._users.list_all() if u.active and u.username.lower() != actor.username.lower()),
+            key=str.lower,
+        )
+
     # admin user management
     def list_users(self, actor: User) -> list[User]:
         self.require_admin(actor)
@@ -190,4 +207,5 @@ class AuthService:
         if target.is_admin and self._users.count_active_admins() <= 1:
             raise ValidationError("Cannot delete the last active administrator.")
         self._users.delete(target.username)
-        self._logs.log(actor.username, "delete_user", f"Deleted user '{target.username}'.")
+        revoked = self._shares.delete_for_user(target.username) if self._shares is not None else 0
+        self._logs.log(actor.username, "delete_user", f"Deleted user '{target.username}' ({revoked} shares removed).")

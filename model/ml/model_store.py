@@ -5,7 +5,10 @@ logged-in user", "list my models", "load model X"). FileModelStore is a
 working implementation using files; the persistence layer can add an
 SQLite-backed ModelStore with the same methods without changing callers.
 
-Ownership rule: a user can only list, load or delete their own models.
+Ownership rule: the owner-checked methods (`list_for`, `load`, `delete`) only
+work on the caller's own models. The unchecked id-level methods (`find`,
+`list_all`, `load_by_id`, `update_record`) exist for `model.model_service.ModelService`,
+which applies the sharing permissions before calling them.
 """
 
 from __future__ import annotations
@@ -38,6 +41,12 @@ class ModelRecord:
     test_accuracy: float
     dataset_fingerprint: str
     details: dict  # the full TrainingResult / PerPairResult as a dict
+    display_name: str = ""  # optional label set by the owner or an editor
+    notes: str = ""
+
+    @property
+    def label(self) -> str:
+        return self.display_name or self.record_id
 
 
 class ModelStore(ABC):
@@ -58,6 +67,22 @@ class ModelStore(ABC):
     @abstractmethod
     def delete(self, record_id: str, owner: str) -> None:
         """Remove the model, if `owner` owns it."""
+
+    @abstractmethod
+    def find(self, record_id: str) -> ModelRecord | None:
+        """The record with this id, whoever owns it (no access check)."""
+
+    @abstractmethod
+    def list_all(self) -> list[ModelRecord]:
+        """Every stored record, newest first (no access check)."""
+
+    @abstractmethod
+    def load_by_id(self, record_id: str) -> GraspPredictor:
+        """The fitted model with this id (no access check)."""
+
+    @abstractmethod
+    def update_record(self, record: ModelRecord) -> ModelRecord:
+        """Persist changed metadata (display name, notes) of an existing record."""
 
     @staticmethod
     def _check_owner(owner: str) -> None:
@@ -133,3 +158,24 @@ class FileModelStore(ModelStore):
         index.pop(record_id)
         self._write_index(index)
         (self.folder / f"{record_id}.joblib").unlink(missing_ok=True)
+
+    def find(self, record_id) -> ModelRecord | None:
+        entry = self._read_index().get(str(record_id))
+        return ModelRecord(**entry) if entry is not None else None
+
+    def list_all(self) -> list[ModelRecord]:
+        records = [ModelRecord(**e) for e in self._read_index().values()]
+        return sorted(records, key=lambda r: r.trained_at, reverse=True)
+
+    def load_by_id(self, record_id) -> GraspPredictor:
+        if self.find(record_id) is None:
+            raise ModelAccessError(f"No model '{record_id}'")
+        return joblib.load(self.folder / f"{record_id}.joblib")
+
+    def update_record(self, record: ModelRecord) -> ModelRecord:
+        index = self._read_index()
+        if record.record_id not in index:
+            raise ModelAccessError(f"No model '{record.record_id}'")
+        index[record.record_id] = asdict(record)
+        self._write_index(index)
+        return record

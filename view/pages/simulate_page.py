@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QProgressBar,
     QPushButton,
     QSpinBox,
@@ -90,9 +91,21 @@ class SimulatePage(QWidget):
         form.addRow("Object:", self._object)
         form.addRow("Grasps to collect:", self._n_grasps)
         form.addRow("Random seed:", self._seed)
+        self._target = QComboBox()
+        self._target.setAccessibleName("Save results to dataset")
+        self._target.setToolTip("Store the grasps in a new dataset, or add them to one you own or can edit")
+        self._target.currentIndexChanged.connect(self._on_target_changed)
+        self._new_name = QLineEdit()
+        self._new_name.setPlaceholderText("e.g. robotiq cube run 1")
+        self._new_name.setAccessibleName("Name for the new dataset")
+        self._new_name.setToolTip("Name of the new dataset (leave empty for a dated default name)")
+
         form.addRow("", self._balanced)
         form.addRow("", self._gui)
+        form.addRow("Save results to:", self._target)
+        form.addRow("New dataset name:", self._new_name)
         c_layout.addLayout(form)
+        self.set_target_datasets([])
 
         btn_row = QHBoxLayout()
         self._run_btn = QPushButton("Run Simulation")
@@ -146,7 +159,25 @@ class SimulatePage(QWidget):
             "balanced": self._balanced.isChecked(),
             "seed": int(self._seed.value()),
             "gui": self._gui.isChecked(),
+            "dataset_id": self._target.currentData() or None,
+            "dataset_name": self._new_name.text().strip(),
         })
+
+    def set_target_datasets(self, items: list[tuple[str, str]]) -> None:
+        """Editable datasets as (label, dataset_id); "New dataset" is always offered first."""
+        current = self._target.currentData()
+        self._target.blockSignals(True)
+        self._target.clear()
+        self._target.addItem("New dataset", "")
+        for label, dataset_id in items:
+            self._target.addItem(label, dataset_id)
+        idx = self._target.findData(current) if current else 0
+        self._target.setCurrentIndex(max(idx, 0))
+        self._target.blockSignals(False)
+        self._on_target_changed()
+
+    def _on_target_changed(self) -> None:
+        self._new_name.setEnabled(not self._target.currentData())
 
     def set_running(self, running: bool, message: str = "") -> None:
         self._run_btn.setEnabled(not running)
@@ -157,6 +188,8 @@ class SimulatePage(QWidget):
         self._seed.setEnabled(not running)
         self._balanced.setEnabled(not running)
         self._gui.setEnabled(not running)
+        self._target.setEnabled(not running)
+        self._new_name.setEnabled(not running and not self._target.currentData())
         if running:
             self._progress.setValue(0)
         if message:

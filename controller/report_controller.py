@@ -1,4 +1,4 @@
-"""Controller for the Reports & Activity Log page."""
+"""Controller for the Reports page."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from view.pages.reports_page import ReportsPage
 
 
 class ReportController(QObject):
-    """Populates summary reports, per-user saved reports, and activity logs."""
+    """Populates the live summary report and the user's saved reports."""
 
     def __init__(
         self,
@@ -41,13 +41,11 @@ class ReportController(QObject):
         try:
             text = self._service.build_summary_report(user)
             saved_reports = self._service.list_reports(user)
-            logs = self._service.recent_activity(user)
         except AppError as exc:
             self._window.show_error(str(exc), "Report Error")
             return
         self._page.set_report_text(text)
         self._page.set_saved_reports(saved_reports)
-        self._page.set_activity_log(logs)
 
     def _generate_and_save(self) -> None:
         user = self._get_user()

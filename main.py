@@ -6,20 +6,11 @@ import sys
 
 from PyQt6.QtWidgets import QApplication, QDialog
 
-from config import DEFAULT_DATASET_PATH, MODELS_DIR, STORAGE_DIR
+from config import DATA_DIR, MODELS_DIR, STORAGE_DIR
 from controller.app_controller import AppController
+from model.app_services import build_services
 from model.auth_service import AuthService
 from model.exceptions import AppError
-from model.grasp_service import GraspService
-from model.ml import FileModelStore
-from model.persistence import (
-    ActivityLogRepository,
-    CsvDatabase,
-    GraspRepository,
-    ReportRepository,
-    UserRepository,
-)
-from model.report_service import ReportService
 from model.simulation import SimulationService
 from view.main_window import MainWindow
 from view.pages.admin_setup_dialog import AdminSetupDialog
@@ -53,20 +44,13 @@ def main() -> int:
 
     window = MainWindow()
     try:
-        db = CsvDatabase(STORAGE_DIR)
-        user_repo = UserRepository(db)
-        grasp_repo = GraspRepository(db)
-        log_repo = ActivityLogRepository(db)
-        report_repo = ReportRepository(db)
-
-        auth = AuthService(user_repo, log_repo)
-        if not ensure_admin_exists(window, auth):
+        services = build_services(STORAGE_DIR, MODELS_DIR)
+        if not ensure_admin_exists(window, services.auth):
             return 0
-
-        grasps = GraspService(grasp_repo, log_repo, DEFAULT_DATASET_PATH)
+        # Moves legacy grasps.csv rows into per-user datasets and registers data/*.csv;
+        # a no-op once everything is registered.
+        services.datasets.migrate_legacy(services.legacy_grasps, DATA_DIR)
         sim_service = SimulationService()
-        model_store = FileModelStore(MODELS_DIR)
-        reports = ReportService(grasps, log_repo, user_repo, report_repo, model_store)
     except AppError as exc:
         window.show_error(str(exc), "Startup Error")
         return 1
@@ -74,12 +58,15 @@ def main() -> int:
     # Keep a strong reference to the controller for the lifetime of the window
     window._controller = AppController(
         window=window,
-        auth=auth,
-        grasps=grasps,
+        auth=services.auth,
+        grasps=services.grasps,
+        datasets=services.datasets,
+        models=services.models,
+        sharing=services.sharing,
+        audit=services.audit,
         sim_service=sim_service,
-        model_store=model_store,
-        reports=reports,
-        logs=log_repo,
+        reports=services.reports,
+        logs=services.logs,
     )
     window.show()
     return app.exec()
