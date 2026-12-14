@@ -102,8 +102,10 @@ grasping-simulation-oop/
 │   └── plot_grasps.py                   # Plot approach vectors coloured by outcome
 │
 ├── tests/                               # pytest suite
+│   ├── conftest.py                      # Fixtures: Model layer on temp storage, admin + test users
 │   ├── test_gui_services.py             # Auth, grasp, report services and persistence
-│   ├── test_ml.py                       # Dataset, classifiers, training, model store, evaluation
+│   ├── test_sharing.py                  # Sharing permissions, merging, audit visibility, migration
+│   ├── test_ml.py                      # Dataset, classifiers, training, model store, evaluation
 │   ├── data/                            # Small real simulation CSV samples used by the ML tests
 │   └── simulation/                      # conftest + component, contact, execution, geometry tests
 │
